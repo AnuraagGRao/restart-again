@@ -3,14 +3,48 @@ import { ROOMS } from "./engine/Level.ts";
 import { Particles } from "./engine/Particles.ts";
 import { PhysicsEngine, PlayerState } from "./engine/Physics.ts";
 import { GameRenderer } from "./engine/Renderer.ts";
+import { BannerState, RunBest } from "./engine/Types.ts";
+
+const BEST_KEY = "restart_best_v1";
+
+function loadBest(): RunBest {
+  try {
+    const raw = localStorage.getItem(BEST_KEY);
+    if (!raw) return { time: null, deaths: null, loop: 1 };
+    const parsed = JSON.parse(raw) as Partial<RunBest>;
+    return {
+      time: typeof parsed.time === "number" ? parsed.time : null,
+      deaths: typeof parsed.deaths === "number" ? parsed.deaths : null,
+      loop: typeof parsed.loop === "number" && parsed.loop >= 1 ? parsed.loop : 1,
+    };
+  } catch {
+    return { time: null, deaths: null, loop: 1 };
+  }
+}
+
+function saveBest(best: RunBest): void {
+  try {
+    localStorage.setItem(BEST_KEY, JSON.stringify(best));
+  } catch {
+    // Storage can be unavailable in private mode; records simply stay in memory.
+  }
+}
+
+function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = (seconds % 60).toFixed(1).padStart(4, "0");
+  return `${mins}:${secs}`;
+}
 
 function initGame(): void {
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement;
   const renderer = new GameRenderer(canvas);
   const physics = new PhysicsEngine();
+  const best = loadBest();
 
   let currentRoomIndex = 0;
   let currentRoom = ROOMS[currentRoomIndex];
+  let banner: BannerState | null = null;
 
   const player: PlayerState = {
     x: currentRoom.spawn.x,
@@ -50,9 +84,12 @@ function initGame(): void {
   function resize(): void {
     const targetW = 480;
     const targetH = 270;
-    const scale = Math.min(
-      (window.innerWidth - 32) / targetW,
-      (window.innerHeight - 90) / targetH
+    const touchControls = document.getElementById("touch-controls");
+    const touchVisible = touchControls ? getComputedStyle(touchControls).display !== "none" : false;
+    const reservedH = touchVisible ? 224 : 90;
+    const scale = Math.max(
+      0.4,
+      Math.min((window.innerWidth - 32) / targetW, (window.innerHeight - reservedH) / targetH)
     );
     canvas.style.width = `${Math.floor(targetW * scale)}px`;
     canvas.style.height = `${Math.floor(targetH * scale)}px`;
@@ -69,6 +106,11 @@ function initGame(): void {
     // Clamp dt to prevent tunneling after tab-out
     const dt = Math.min(rawDt, 0.05);
     totalTime += dt;
+
+    if (banner) {
+      banner.ttl -= dt;
+      if (banner.ttl <= 0) banner = null;
+    }
 
     // 1. Update Input
     Input.update(dt);
@@ -89,20 +131,47 @@ function initGame(): void {
         // Transition to target room
         const nextIdx = portal.targetRoom - 1;
         if (nextIdx >= 0 && nextIdx < ROOMS.length) {
-          if (nextIdx === 0 && currentRoomIndex === ROOMS.length - 1) {
-            player.loopCount += 1; // "A:Gain" loop progression!
+          const completedLoop =
+            nextIdx === 0 && currentRoomIndex === ROOMS.length - 1;
+
+          if (completedLoop) {
+            player.loopCount += 1;
           }
+
           currentRoomIndex = nextIdx;
           currentRoom = ROOMS[currentRoomIndex];
           player.checkpointSpawn = { ...portal.targetSpawn };
           physics.respawn(player, currentRoom);
+
+          if (completedLoop) {
+            const improvedTime = best.time === null || totalTime < best.time;
+            const improvedDeaths = best.deaths === null || player.deaths < best.deaths;
+
+            if (improvedTime) best.time = totalTime;
+            if (improvedDeaths) best.deaths = player.deaths;
+            best.loop = Math.max(best.loop, player.loopCount);
+            saveBest(best);
+
+            const recordText = improvedTime || improvedDeaths ? "New best run" : "Best run";
+            banner = {
+              title: `Loop ${player.loopCount} · A:Gain`,
+              subtitle: `${recordText}: ${formatTime(best.time ?? totalTime)} · ${best.deaths ?? player.deaths} deaths`,
+              ttl: 2.6,
+            };
+          } else {
+            banner = {
+              title: currentRoom.name,
+              subtitle: `Room ${currentRoom.id} of ${ROOMS.length}`,
+              ttl: 1.4,
+            };
+          }
           break;
         }
       }
     }
 
     // 4. Render
-    renderer.render(player, currentRoom, physics.screenShake, totalTime);
+    renderer.render(player, currentRoom, physics.screenShake, totalTime, best, banner);
 
     // 5. Clean up frame inputs
     Input.endFrame();
@@ -114,4 +183,3 @@ function initGame(): void {
 }
 
 window.addEventListener("DOMContentLoaded", initGame);
-

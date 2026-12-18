@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Re:Start A:Gain? // Precision Platformer</title>
+  <title>Re:Start A:Gain? — Precision Platformer</title>
   <style>
     :root {
       --bg: #07090e;
@@ -82,10 +82,12 @@
     #controls-bar {
       margin-top: 14px;
       display: flex;
-      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 20px;
       font-size: 12px;
       color: var(--muted);
-      letter-spacing: 0.5px;
+      letter-spacing: 0.3px;
     }
 
     .key-badge {
@@ -98,6 +100,100 @@
       font-weight: 700;
       font-family: monospace;
     }
+
+    #touch-controls {
+      display: none;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      padding: 0 18px;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 30;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    .tbtn {
+      pointer-events: auto;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      border: 1px solid rgba(0, 240, 255, 0.35);
+      background: rgba(10, 14, 23, 0.86);
+      color: var(--cyan);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.03em;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .tbtn.pressed {
+      background: rgba(0, 240, 255, 0.22);
+      border-color: var(--cyan);
+      transform: scale(0.96);
+    }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 46px);
+      grid-template-rows: repeat(3, 46px);
+      gap: 4px;
+    }
+
+    .dpad-up { grid-area: 1 / 2; }
+    .dpad-left { grid-area: 2 / 1; }
+    .dpad-right { grid-area: 2 / 3; }
+    .dpad-down { grid-area: 3 / 2; }
+
+    .action-pad {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .tbtn.jump {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      font-size: 14px;
+    }
+
+    .tbtn.dash {
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      font-size: 12px;
+    }
+
+    #touch-restart {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      right: 14px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      font-size: 11px;
+      border-color: rgba(148, 163, 184, 0.35);
+      color: #cbd5e1;
+    }
+
+    @media (pointer: coarse), (max-width: 820px) {
+      body {
+        justify-content: flex-start;
+        padding-top: 52px;
+      }
+      #touch-controls {
+        display: flex;
+      }
+      #controls-bar {
+        display: none;
+      }
+    }
   </style>
 </head>
 <body>
@@ -108,13 +204,26 @@
   </div>
 
   <div id="controls-bar">
-    <div><span class="key-badge">A / D</span> or <span class="key-badge">← / →</span> MOVE</div>
-    <div><span class="key-badge">SPACE</span> / <span class="key-badge">Z</span> JUMP (WALL-KICK)</div>
-    <div><span class="key-badge">SHIFT</span> / <span class="key-badge">X</span> 8-WAY DASH</div>
-    <div><span class="key-badge">R</span> RESTART</div>
+    <div><span class="key-badge">A / D</span> or <span class="key-badge">← / →</span> Move</div>
+    <div><span class="key-badge">SPACE</span> / <span class="key-badge">Z</span> Jump &amp; wall-kick</div>
+    <div><span class="key-badge">SHIFT</span> / <span class="key-badge">X</span> 8-way dash</div>
+    <div><span class="key-badge">R</span> Restart</div>
   </div>
+
+  <div id="touch-controls" aria-label="Touch controls">
+    <div class="dpad">
+      <button type="button" class="tbtn dpad-up" data-virtual-key="ArrowUp" aria-label="Up">▲</button>
+      <button type="button" class="tbtn dpad-left" data-virtual-key="ArrowLeft" aria-label="Left">◀</button>
+      <button type="button" class="tbtn dpad-right" data-virtual-key="ArrowRight" aria-label="Right">▶</button>
+      <button type="button" class="tbtn dpad-down" data-virtual-key="ArrowDown" aria-label="Down">▼</button>
+    </div>
+    <div class="action-pad">
+      <button type="button" class="tbtn dash" data-virtual-key="KeyX">Dash</button>
+      <button type="button" class="tbtn jump" data-virtual-key="Space">Jump</button>
+    </div>
+  </div>
+  <button type="button" class="tbtn" id="touch-restart" data-virtual-key="KeyR">Restart</button>
 
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
-

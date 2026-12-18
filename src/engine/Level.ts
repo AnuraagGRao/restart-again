@@ -59,7 +59,7 @@ function buildRoom1(): RoomData {
 
   return {
     id: 1,
-    name: "01 // BOOT CHAMBER",
+    name: "Boot Chamber",
     widthTiles: cols,
     heightTiles: rows,
     tiles,
@@ -129,7 +129,7 @@ function buildRoom2(): RoomData {
 
   return {
     id: 2,
-    name: "02 // KINETIC SHAFT",
+    name: "Kinetic Shaft",
     widthTiles: cols,
     heightTiles: rows,
     tiles,
@@ -193,7 +193,7 @@ function buildRoom3(): RoomData {
 
   return {
     id: 3,
-    name: "03 // VOID RE:IGNITION",
+    name: "Void Re:Ignition",
     widthTiles: cols,
     heightTiles: rows,
     tiles,

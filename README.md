@@ -1,56 +1,52 @@
-# Re:Start A:Gain? ⚡
+# Re:Start A:Gain?
 
-> **2D Precision Masocore Platformer inspired by Kaizo Trap, Celeste, and Super Meat Boy.**
+A short 2D precision platformer inspired by Kaizo Trap, Celeste, and Super Meat Boy.
 
-Part of the **Kei OS** / **Weekend Stuff** fleet.
+Live at: **[restart.anuraaggrao.com](https://restart.anuraaggrao.com)**
 
 ---
 
-## ⚡ Mechanics & Features
+## Mechanics & Features
 
-- **Kinematics & Movement**:
-  - Zero-inertia horizontal movement (`140 px/s`) with crisp deceleration.
+- **Movement**
+  - Zero-inertia horizontal movement (`140 px/s`).
   - Variable jump height with coyote time (`100ms`) and jump input buffering (`120ms`).
-  - Wall sliding & wall kicking with a 120ms directional lock out to prevent accidental re-clings.
-  - **8-Way Air Dash (`320 px/s`)**: 40ms freeze-frame hit-stop, direction-locked velocity, and camera shake.
-  - **Instant Flow Respawn**: Sub-120ms death-to-checkpoint loop. No loading screens, no game-over friction.
-- **Audio Architecture**:
-  - 100% Procedural Web Audio API DSP sound synthesizer. Zero audio assets or MP3 files required.
-  - Square wave jumps, bandpass noise dash bursts, crystal arpeggios, sawtooth death crunch, and rewind sweeps.
-- **Visuals**:
-  - Native 480x270 pixel art canvas rendered with integer scaling and CRT scanlines.
-  - Dynamic dash ghost trails, landing dust puffs, spark particles, and camera shake.
-- **Engine Size**:
-  - Entire production bundle compiles into **<17 KB** of pure TypeScript and canvas code.
+  - Wall sliding and wall kicks with a 120ms directional lock.
+  - **8-way air dash (`320 px/s`)**: 40ms freeze-frame hit-stop, direction-locked velocity, and camera shake.
+  - **Instant respawn**: sub-120ms death-to-checkpoint loop.
+- **Pixel-art visuals**
+  - Native 480x270 canvas with crisp nearest-neighbor pixel sprites for the runner, tiles, spikes, dash crystals, checkpoints, and portals.
+  - Dynamic dash ghost trails, landing dust, spark particles, and camera shake.
+- **Touch controls**
+  - On-screen D-pad, jump, dash, and restart buttons on phones and small screens.
+- **Saved records**
+  - Best loop time, lowest death count, and highest loop are stored locally after each completed loop.
+- **Procedural audio**
+  - Web Audio API synthesis for jumps, wall kicks, dash bursts, crystals, death, and respawn.
 
 ---
 
-## 🎮 Controls
+## Controls
 
-| Action | Keyboard |
+| Action | Keyboard / Touch |
 |---|---|
-| Move Left / Right | `A` / `D` or `ArrowLeft` / `ArrowRight` |
-| Look Up / Down | `W` / `S` or `ArrowUp` / `ArrowDown` |
-| Jump / Wall Kick | `Space` / `Z` / `W` / `Up` |
-| 8-Way Air Dash | `J` / `X` / `Shift` |
-| Quick Restart / Suicide | `R` |
+| Move | `A` / `D`, arrow keys, or on-screen D-pad |
+| Jump / Wall kick | `Space`, `Z`, `W`, `Up`, or Jump button |
+| 8-way air dash | `Shift`, `X`, `J`, `K`, or Dash button |
+| Quick restart | `R` or Restart button |
 
 ---
 
-## 🚀 Quickstart
+## Development
 
 ```bash
-# Install dependencies
 npm install
-
-# Start local development server
 npm run dev
-
-# Compile optimized production bundle
 npm run build
 ```
 
 Run with the single-click Windows launcher:
+
 ```powershell
 ./run_game.bat
 ```

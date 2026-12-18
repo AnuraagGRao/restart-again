@@ -57,3 +57,15 @@ export interface RoomData {
   portals: Portal[];
 }
 
+export interface RunBest {
+  time: number | null;
+  deaths: number | null;
+  loop: number;
+}
+
+export interface BannerState {
+  title: string;
+  subtitle: string;
+  ttl: number;
+}
+

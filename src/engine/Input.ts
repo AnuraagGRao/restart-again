@@ -16,18 +16,55 @@ export class InputManager {
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
         e.preventDefault();
       }
-      if (!this.keysDown.has(e.code)) {
-        this.keysJustPressed.add(e.code);
-        if (e.code === "Space" || e.code === "KeyZ") {
-          this.jumpBufferTimer = 0.12; // 120ms buffer window
-        }
-      }
-      this.keysDown.add(e.code);
+      this.setVirtualKey(e.code, true);
     });
 
     window.addEventListener("keyup", (e) => {
-      this.keysDown.delete(e.code);
-      this.keysJustReleased.add(e.code);
+      this.setVirtualKey(e.code, false);
+    });
+
+    this.bindTouchControls();
+  }
+
+  /** Unified key state for physical keyboard and on-screen touch buttons. */
+  public setVirtualKey(code: string, isDown: boolean): void {
+    if (isDown) {
+      if (!this.keysDown.has(code)) {
+        this.keysJustPressed.add(code);
+        if (code === "Space" || code === "KeyZ") {
+          this.jumpBufferTimer = 0.12; // 120ms buffer window
+        }
+      }
+      this.keysDown.add(code);
+    } else if (this.keysDown.has(code)) {
+      this.keysDown.delete(code);
+      this.keysJustReleased.add(code);
+    }
+  }
+
+  private bindTouchControls(): void {
+    const buttons = document.querySelectorAll<HTMLElement>("[data-virtual-key]");
+    buttons.forEach((btn) => {
+      const code = btn.dataset.virtualKey;
+      if (!code) return;
+
+      const press = (e: PointerEvent) => {
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        btn.classList.add("pressed");
+        this.setVirtualKey(code, true);
+      };
+      const release = (e: PointerEvent) => {
+        e.preventDefault();
+        btn.classList.remove("pressed");
+        this.setVirtualKey(code, false);
+      };
+
+      btn.addEventListener("pointerdown", press);
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("lostpointercapture", release);
+      btn.addEventListener("contextmenu", (e) => e.preventDefault());
     });
   }
 
