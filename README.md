@@ -1,6 +1,6 @@
 # Re:Start A:Gain?
 
-A short 2D precision platformer inspired by Kaizo Trap, Celeste, and Super Meat Boy.
+A 50-room 2D precision trap platformer with 5 dark-neon chapters, airborne Easy Focus mode, trap parrying, 8-way dash, speedrun ghosts, and procedural Web Audio synthwave BGM.
 
 Live at: **[restart.anuraaggrao.com](https://restart.anuraaggrao.com)**
 

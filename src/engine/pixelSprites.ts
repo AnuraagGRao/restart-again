@@ -613,9 +613,9 @@ export function getCrumbleTileSprite(shaking: boolean, chapter: ChapterDef): HTM
   return c;
 }
 
-/** 16x16 classic Kaizo exclamation/hazard steel block with glowing rivets. */
+/** 16x16 hidden exclamation/hazard steel block with glowing rivets. */
 export function getInvisibleBlockSprite(accent: string): HTMLCanvasElement {
-  const key = `kaizo_block_${accent}`;
+  const key = `hidden_block_${accent}`;
   const existing = spriteCache.get(key);
   if (existing) return existing;
 

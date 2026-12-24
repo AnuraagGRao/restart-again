@@ -28,7 +28,7 @@ export const ROOM_ROWS = 17;
  *   'C' dash crystal (floats centered in tile)
  *   'K' checkpoint (24px tall anchored to tile bottom)
  *   'F' fake solid floor (looks like '#', player falls through!)
- *   'I' invisible Kaizo block (pops solid when hit from below!)
+ *   'I' hidden trap block (pops solid when hit from below!)
  *   'B' crumbling tile (shakes then breaks after 0.36s)
  *   'U' spring pad (launches up!)
  */

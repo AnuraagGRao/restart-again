@@ -1,7 +1,8 @@
-import { GameSettings, LevelRecord, SaveData } from "./Types.ts";
+import { GameSettings, GhostFrame, LevelRecord, SaveData } from "./Types.ts";
 
 const SAVE_KEY = "restart_again_save_v2";
 const MAX_ROOM_ID = 50;
+const MAX_GHOST_FRAMES = 500;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.45,
@@ -11,8 +12,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   screenShake: true,
   showTimer: true,
   showDeathEchoes: true,
+  showGhostReplay: true,
   sarcasticQuips: true,
   unlockAllLevels: false,
+  easyMode: false,
   practiceSlowMo: false,
 };
 
@@ -22,6 +25,7 @@ function createDefaultSave(): SaveData {
     totalDeaths: 0,
     totalTime: 0,
     records: {},
+    ghosts: {},
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -48,8 +52,10 @@ function sanitizeSettings(raw: unknown): GameSettings {
     screenShake: typeof s.screenShake === "boolean" ? s.screenShake : DEFAULT_SETTINGS.screenShake,
     showTimer: typeof s.showTimer === "boolean" ? s.showTimer : DEFAULT_SETTINGS.showTimer,
     showDeathEchoes: typeof s.showDeathEchoes === "boolean" ? s.showDeathEchoes : DEFAULT_SETTINGS.showDeathEchoes,
+    showGhostReplay: typeof s.showGhostReplay === "boolean" ? s.showGhostReplay : DEFAULT_SETTINGS.showGhostReplay,
     sarcasticQuips: typeof s.sarcasticQuips === "boolean" ? s.sarcasticQuips : DEFAULT_SETTINGS.sarcasticQuips,
     unlockAllLevels: typeof s.unlockAllLevels === "boolean" ? s.unlockAllLevels : DEFAULT_SETTINGS.unlockAllLevels,
+    easyMode: typeof s.easyMode === "boolean" ? s.easyMode : DEFAULT_SETTINGS.easyMode,
     practiceSlowMo: typeof s.practiceSlowMo === "boolean" ? s.practiceSlowMo : DEFAULT_SETTINGS.practiceSlowMo,
   };
 }
@@ -86,6 +92,35 @@ function sanitizeRecords(raw: unknown): Record<number, LevelRecord> {
   return records;
 }
 
+function sanitizeGhosts(raw: unknown): Record<number, GhostFrame[]> {
+  const out: Record<number, GhostFrame[]> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(k);
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ROOM_ID || !Array.isArray(v)) continue;
+    const frames: GhostFrame[] = [];
+    for (const f of v.slice(0, MAX_GHOST_FRAMES)) {
+      if (
+        Array.isArray(f) &&
+        f.length === 5 &&
+        typeof f[0] === "number" &&
+        typeof f[1] === "number" &&
+        typeof f[2] === "number"
+      ) {
+        frames.push([f[0], f[1], f[2], f[3] < 0 ? -1 : 1, f[4] ? 1 : 0]);
+      }
+    }
+    if (frames.length > 0) out[id] = frames;
+  }
+  return out;
+}
+
+export function saveBestGhost(save: SaveData, roomId: number, frames: GhostFrame[]): void {
+  if (frames.length === 0) return;
+  save.ghosts[roomId] = frames.slice(0, MAX_GHOST_FRAMES);
+  persistSave(save);
+}
+
 export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
@@ -106,6 +141,7 @@ export function loadSave(): SaveData {
       totalDeaths: Math.floor(toNonNegativeNumber(data.totalDeaths, 0)),
       totalTime: toNonNegativeNumber(data.totalTime, 0),
       records: sanitizeRecords(data.records),
+      ghosts: sanitizeGhosts(data.ghosts),
       settings: sanitizeSettings(data.settings),
     };
   } catch {
@@ -165,6 +201,7 @@ export function resetProgress(save: SaveData): SaveData {
     totalDeaths: 0,
     totalTime: 0,
     records: {},
+    ghosts: {},
     settings: { ...save.settings },
   };
   persistSave(next);

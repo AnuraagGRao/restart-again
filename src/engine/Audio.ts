@@ -310,6 +310,44 @@ class SoundEngine {
     osc.stop(now + 0.1);
   }
 
+  /** Crisp metallic Tai-Chi parry / deflect clang */
+  playParry(): void {
+    const out = this.getSfxCtx();
+    if (!out) return;
+    const { ctx, bus } = out;
+    const now = ctx.currentTime;
+
+    // Bright dual metallic partials (clang!)
+    const freqs = [1046.5, 1567.98, 2489.02];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.94, now + 0.24);
+      g.gain.setValueAtTime(idx === 0 ? 0.34 : 0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    });
+
+    // Crisp transient spark
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(3200, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.28, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(bus);
+    noise.start(now, 0, 0.06);
+  }
+
   /** Bouncy upward FM/pitch chirp for spring pads */
   playSpring(): void {
     const out = this.getSfxCtx();

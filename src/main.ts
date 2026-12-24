@@ -5,11 +5,13 @@ import { Music } from "./engine/Music.ts";
 import { Particles } from "./engine/Particles.ts";
 import { PhysicsEngine, PlayerState } from "./engine/Physics.ts";
 import { GameRenderer } from "./engine/Renderer.ts";
+import { triggerHaptic } from "./engine/Haptics.ts";
 import {
   loadSave,
   persistSave,
   recordLevelClear,
   resetProgress,
+  saveBestGhost,
 } from "./engine/Storage.ts";
 import {
   BannerState,
@@ -17,6 +19,7 @@ import {
   DeathEcho,
   GameMode,
   GameSettings,
+  GhostFrame,
   getChapterForRoom,
   QuipToast,
   RoomData,
@@ -44,6 +47,8 @@ function initGame(): void {
   let quip: QuipToast | null = null;
   let lastQuipIdx = -1;
   let deathEchoes: DeathEcho[] = [];
+  let ghostRecording: GhostFrame[] = [];
+  let ghostSampleTimer = 0;
   let roomTime = 0;
   let chapterTime = 0;
   let chapterDeaths = 0;
@@ -58,6 +63,7 @@ function initGame(): void {
   let prevGpDown = false;
   let prevGpJump = false;
   let prevGpDash = false;
+  let prevGpParry = false;
   let prevGpRestart = false;
   let prevGpPause = false;
   let prevGpBack = false;
@@ -80,6 +86,10 @@ function initGame(): void {
     isDashing: false,
     dashTimer: 0,
     dashDir: { x: 0, y: 0 },
+    parryTimer: 0,
+    parryCooldown: 0,
+    parryIframes: 0,
+    parryFlashTimer: 0,
     freezeTimer: 0,
     isDead: false,
     respawnTimer: 0,
@@ -133,6 +143,8 @@ function initGame(): void {
 
     roomTime = 0;
     deathEchoes = [];
+    ghostRecording = [];
+    ghostSampleTimer = 0;
     quip = null;
     Particles.particles = [];
     Particles.ghostTrails = [];
@@ -150,6 +162,10 @@ function initGame(): void {
     player.isGrounded = false;
     player.coyoteTimer = 0;
     player.wallJumpLockTimer = 0;
+    player.parryTimer = 0;
+    player.parryCooldown = 0;
+    player.parryIframes = 0;
+    player.parryFlashTimer = 0;
     player.freezeTimer = 0;
     Input.clearAll();
 
@@ -216,12 +232,17 @@ function initGame(): void {
 
   function handleRoomClear(): void {
     Sound.playPortalClear();
+    triggerHaptic("clear", true);
     const clearedId = currentRoom.id;
     const clearedChapter = currentChapter;
     const clearTime = roomTime;
     const clearDeaths = player.roomDeaths;
+    const prevBestTime = save.records[clearedId]?.bestTime ?? null;
 
     recordLevelClear(save, clearedId, clearTime, clearDeaths, currentRoom.parTime);
+    if (ghostRecording.length > 0 && (prevBestTime === null || clearTime <= prevBestTime)) {
+      saveBestGhost(save, clearedId, ghostRecording);
+    }
     chapterTime += clearTime;
     chapterDeaths += clearDeaths;
 
@@ -402,10 +423,11 @@ function initGame(): void {
     const jump = Boolean(gp.buttons[0]?.pressed); // A / Cross
     const back = Boolean(gp.buttons[1]?.pressed); // B / Circle
     const dash = Boolean(gp.buttons[2]?.pressed || gp.buttons[7]?.pressed || gp.buttons[5]?.pressed); // X / Square / RB / RT
+    const parry = Boolean(gp.buttons[4]?.pressed || gp.buttons[6]?.pressed); // LB / L1 / LT / L2
     const restart = Boolean(gp.buttons[3]?.pressed); // Y / Triangle
     const pause = Boolean(gp.buttons[9]?.pressed); // Start / Options
 
-    if (left || right || up || down || jump || back || dash || restart || pause) {
+    if (left || right || up || down || jump || back || dash || parry || restart || pause) {
       Sound.unlock();
       if (mode === "menu") Music.start(0);
     }
@@ -444,6 +466,7 @@ function initGame(): void {
       if (down !== prevGpDown) Input.setVirtualKey("ArrowDown", down);
       if (jump !== prevGpJump) Input.setVirtualKey("Space", jump);
       if (dash !== prevGpDash) Input.setVirtualKey("KeyX", dash);
+      if (parry !== prevGpParry) Input.setVirtualKey("KeyC", parry);
       if (restart !== prevGpRestart) Input.setVirtualKey("KeyR", restart);
       if (pause && !prevGpPause) enterPause();
     }
@@ -454,6 +477,7 @@ function initGame(): void {
     prevGpDown = down;
     prevGpJump = jump;
     prevGpDash = dash;
+    prevGpParry = parry;
     prevGpRestart = restart;
     prevGpPause = pause;
     prevGpBack = back;
@@ -491,7 +515,12 @@ function initGame(): void {
     pollGamepad(rawDt);
 
     if (mode === "playing") {
-      const timeScale = save.settings.practiceSlowMo ? 0.72 : 1.0;
+      const airFocusActive = Boolean(save.settings.easyMode && !player.isGrounded && !player.isDead);
+      const timeScale = save.settings.practiceSlowMo
+        ? 0.72
+        : airFocusActive
+          ? 0.58
+          : 1.0;
       const dt = rawDt * timeScale;
       roomTime += dt;
       save.totalTime += rawDt;
@@ -517,10 +546,26 @@ function initGame(): void {
           save.totalDeaths += 1;
           deathEchoes.push({ x, y, age: 0 });
           if (deathEchoes.length > MAX_ECHOES_PER_ROOM) deathEchoes.shift();
+          ghostRecording = [];
+          ghostSampleTimer = 0;
           Music.setTension(player.roomDeaths);
+          triggerHaptic("death", true);
           if (cause !== "restart") {
             showQuip(pickQuip(cause), 1.9);
           }
+        },
+        onParry: () => {
+          triggerHaptic("parry", true);
+          showQuip("PARRY! Dash reset.", 1.0);
+        },
+        onSpring: () => {
+          triggerHaptic("spring", true);
+        },
+        onCrusherSlam: () => {
+          triggerHaptic("crusher", true);
+        },
+        onDash: () => {
+          triggerHaptic("dash", true);
         },
         onCheckpoint: () => {
           showQuip("Checkpoint locked.", 1.2);
@@ -532,6 +577,31 @@ function initGame(): void {
           );
         },
       });
+
+      // Record Speedrun Ghost samples (~20Hz)
+      if (!player.isDead) {
+        ghostSampleTimer += dt;
+        if (ghostSampleTimer >= 0.05 && ghostRecording.length < 500) {
+          ghostSampleTimer = 0;
+          ghostRecording.push([
+            Number(roomTime.toFixed(2)),
+            Math.round(player.x),
+            Math.round(player.y),
+            player.facing < 0 ? -1 : 1,
+            player.isDashing ? 1 : 0,
+          ]);
+        }
+      }
+
+      // Find best ghost frame matching current roomTime
+      let ghostFrame: GhostFrame | null = null;
+      const savedGhost = save.ghosts[currentRoom.id];
+      if (save.settings.showGhostReplay && savedGhost && savedGhost.length > 0) {
+        for (let i = 0; i < savedGhost.length; i++) {
+          if (savedGhost[i][0] <= roomTime) ghostFrame = savedGhost[i];
+          else break;
+        }
+      }
 
       Particles.update(dt);
 
@@ -565,7 +635,9 @@ function initGame(): void {
         save.records[currentRoom.id],
         banner,
         quip,
-        deathEchoes
+        deathEchoes,
+        ghostFrame,
+        airFocusActive
       );
     } else if (mode === "menu" || mode === "level_select" || mode === "settings" || mode === "victory") {
       renderer.renderMenuBackdrop(globalTime, currentChapter.id);

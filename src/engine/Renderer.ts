@@ -6,6 +6,7 @@ import {
   ChapterDef,
   DeathEcho,
   GameSettings,
+  GhostFrame,
   LevelRecord,
   QuipToast,
   RoomData,
@@ -87,7 +88,9 @@ export class GameRenderer {
     best: LevelRecord | undefined,
     banner: BannerState | null,
     quip: QuipToast | null,
-    deathEchoes: DeathEcho[]
+    deathEchoes: DeathEcho[],
+    ghostFrame?: GhostFrame | null,
+    airFocusActive = false
   ): void {
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -167,17 +170,17 @@ export class GameRenderer {
       }
     }
 
-    // 8. Invisible Kaizo Blocks (hidden until bumped from below!)
-    const kaizoSprite = getInvisibleBlockSprite(chapter.accent);
+    // 8. Hidden Trap Blocks (invisible until bumped from below!)
+    const hiddenSprite = getInvisibleBlockSprite(chapter.accent);
     for (const b of room.invisibleBlocks ?? []) {
       if (!b.revealed) continue;
       const by = Math.round(b.y + (b.bumpY ?? 0));
-      ctx.drawImage(kaizoSprite, Math.round(b.x), by);
+      ctx.drawImage(hiddenSprite, Math.round(b.x), by);
       // Crisp tiny reveal ring highlight
       if (Math.abs(b.bumpY ?? 0) > 0.3) {
         ctx.fillStyle = hexToRgba(chapter.accent, 0.25);
         ctx.fillRect(Math.round(b.x) - 1, by - 1, b.w + 2, b.h + 2);
-        ctx.drawImage(kaizoSprite, Math.round(b.x), by);
+        ctx.drawImage(hiddenSprite, Math.round(b.x), by);
       }
     }
 
@@ -401,6 +404,18 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    // 17.5 Speedrun Best-Run Ghost Replay (translucent gold silhouette!)
+    if (settings.showGhostReplay && ghostFrame) {
+      const [, gx, gy, gFacing, gDashing] = ghostFrame;
+      const gSprite = getPlayerSprite(gDashing ? "dash" : "run1", true, "#ffb800");
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      ctx.translate(Math.round(gx + player.w / 2), Math.round(gy + player.h));
+      ctx.scale(gFacing < 0 ? -1 : 1, 1);
+      ctx.drawImage(gSprite, -Math.floor(gSprite.width / 2), -gSprite.height);
+      ctx.restore();
+    }
+
     // 18. Pixel-Art Player Character (layered aura, zero shadowBlur)
     if (!player.isDead) {
       let frame: PlayerAnimFrame = "idle";
@@ -414,6 +429,24 @@ export class GameRenderer {
 
       const sprite = getPlayerSprite(frame, player.hasDash, chapter.accent);
       const cx = Math.round(player.x + player.w / 2);
+
+      // Active Parry stance ring
+      if (player.parryTimer > 0) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, Math.round(player.y + player.h / 2), 11, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Successful Parry golden shockwave ring
+      if (player.parryFlashTimer > 0) {
+        const pRatio = 1 - player.parryFlashTimer / 0.28;
+        ctx.strokeStyle = `rgba(255, 214, 70, ${(1 - pRatio).toFixed(2)})`;
+        ctx.lineWidth = Math.max(0.8, 2.5 - pRatio * 1.6);
+        ctx.beginPath();
+        ctx.arc(cx, Math.round(player.y + player.h / 2), 10 + pRatio * 18, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       if (player.hasDash) {
         ctx.fillStyle = hexToRgba(chapter.accent, frame === "dash" ? 0.22 : 0.11);
@@ -457,6 +490,17 @@ export class GameRenderer {
       for (let y = 0; y < h; y += 3) {
         ctx.fillRect(0, y, w, 1);
       }
+    }
+
+    // 20.5 Easy Mode Air-Focus border glow when slowed mid-air
+    if (airFocusActive) {
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+      ctx.font = "bold 8px monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(0, 240, 255, 0.9)";
+      ctx.fillText("AIR FOCUS 0.58×", w / 2, h - 8);
     }
 
     // 21. Minimal Razor-Sharp Top HUD Bar (22px height)

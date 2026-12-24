@@ -153,7 +153,7 @@ export class OverlayManager {
 
     const html = `
       <div class="ui-panel ui-menu-panel" role="dialog" aria-label="Main menu">
-        <div class="ui-kicker">50 KAIZO TRAP ROOMS · 5 CHAPTERS</div>
+        <div class="ui-kicker">50 PRECISION TRAP ROOMS · 5 CHAPTERS</div>
         <h1 class="ui-title">RE:START <span class="ui-title-accent">A:GAIN?</span></h1>
 
         <div class="ui-menu-actions">
@@ -169,7 +169,7 @@ export class OverlayManager {
             </button>
             <button type="button" class="ui-btn ui-btn-secondary" data-action="settings">
               <span class="ui-btn-label">SETTINGS</span>
-              <span class="ui-btn-sub">${save.settings.muted ? "Muted" : `${Math.round(save.settings.sfxVolume * 100)}% SFX`}</span>
+              <span class="ui-btn-sub">${save.settings.easyMode ? "Easy Focus ON" : save.settings.muted ? "Muted" : `${Math.round(save.settings.sfxVolume * 100)}% SFX`}</span>
             </button>
           </div>
           ${
@@ -180,9 +180,10 @@ export class OverlayManager {
         </div>
 
         <div class="ui-legend" aria-label="Controls">
-          <span><kbd>A/D</kbd> <kbd>←/→</kbd> Move</span>
-          <span><kbd>SPACE</kbd> / <kbd>Z</kbd> Jump</span>
-          <span><kbd>SHIFT</kbd> / <kbd>X</kbd> Dash</span>
+          <span><kbd>A/D</kbd> Move</span>
+          <span><kbd>SPACE</kbd> Jump</span>
+          <span><kbd>SHIFT/X</kbd> Dash</span>
+          <span><kbd>C</kbd> Parry</span>
           <span><kbd>R</kbd> Restart</span>
           <span><kbd>ESC</kbd> Pause</span>
           <span><kbd>M</kbd> Mute</span>
@@ -390,6 +391,15 @@ export class OverlayManager {
           <div class="ui-quick-toggles">
             <button
               type="button"
+              class="ui-toggle-pill ${localSettings.easyMode ? "on" : ""}"
+              data-action="toggle-easy"
+              aria-pressed="${localSettings.easyMode}"
+            >
+              <span class="ui-switch" aria-hidden="true"><span class="ui-switch-thumb"></span></span>
+              <span>Easy Air Focus (0.58×)</span>
+            </button>
+            <button
+              type="button"
               class="ui-toggle-pill ${localSettings.muted ? "on" : ""}"
               data-action="toggle-mute"
               aria-pressed="${localSettings.muted}"
@@ -404,7 +414,7 @@ export class OverlayManager {
               aria-pressed="${localSettings.practiceSlowMo}"
             >
               <span class="ui-switch" aria-hidden="true"><span class="ui-switch-thumb"></span></span>
-              <span>Slow-Mo Practice (0.72×)</span>
+              <span>Slow-Mo (0.72×)</span>
             </button>
           </div>
         </div>
@@ -429,6 +439,13 @@ export class OverlayManager {
       });
       this.root?.querySelector('[data-action="menu"]')?.addEventListener("click", () => {
         this.click(() => this.callbacks.onBackToMenu());
+      });
+      this.root?.querySelector('[data-action="toggle-easy"]')?.addEventListener("click", () => {
+        const next = !localSettings.easyMode;
+        localSettings = { ...localSettings, easyMode: next };
+        this.callbacks.onMenuClickSound();
+        this.callbacks.onSettingChange("easyMode", next);
+        render();
       });
       this.root?.querySelector('[data-action="toggle-mute"]')?.addEventListener("click", () => {
         const next = !localSettings.muted;
@@ -461,25 +478,29 @@ export class OverlayManager {
     const toggleDefs: Array<{
       key: keyof Pick<
         GameSettings,
+        | "easyMode"
         | "muted"
         | "crtScanlines"
         | "screenShake"
         | "showTimer"
         | "showDeathEchoes"
+        | "showGhostReplay"
         | "sarcasticQuips"
         | "unlockAllLevels"
         | "practiceSlowMo"
       >;
       label: string;
     }> = [
+      { key: "easyMode", label: "Easy Mode (Air Focus 0.58×)" },
       { key: "muted", label: "Mute Audio" },
       { key: "crtScanlines", label: "CRT Scanlines" },
       { key: "screenShake", label: "Screen Shake" },
       { key: "showTimer", label: "Speedrun Timer" },
       { key: "showDeathEchoes", label: "Death Echoes" },
+      { key: "showGhostReplay", label: "Best-Run Ghost" },
       { key: "sarcasticQuips", label: "Sarcastic Quips" },
       { key: "unlockAllLevels", label: "Unlock All Levels" },
-      { key: "practiceSlowMo", label: "Practice Slow-Mo (0.72×)" },
+      { key: "practiceSlowMo", label: "Constant Slow-Mo (0.72×)" },
     ];
 
     const togglesHtml = toggleDefs

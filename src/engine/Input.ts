@@ -8,7 +8,10 @@ export class InputManager {
   private keysJustPressed: Set<string> = new Set();
   private keysJustReleased: Set<string> = new Set();
 
-  public jumpBufferTimer = 0; // Milliseconds remaining for buffered jump
+  public jumpBufferTimer = 0; // Seconds remaining for buffered jump
+  public parryBufferTimer = 0; // Seconds remaining for buffered parry
+  public swipeDashDir: { x: number; y: number } | null = null;
+  private swipeOrigin: { id: number; x: number; y: number; fired: boolean } | null = null;
 
   constructor() {
     window.addEventListener("keydown", (e) => {
@@ -24,6 +27,49 @@ export class InputManager {
     });
 
     this.bindTouchControls();
+    this.bindSwipeToDash();
+  }
+
+  /** 8-way directional swipe-to-dash on the right side of the game canvas (mobile). */
+  private bindSwipeToDash(): void {
+    const container = document.getElementById("game-container");
+    if (!container) return;
+
+    const snap8 = (dx: number, dy: number): { x: number; y: number } => {
+      const ang = Math.atan2(dy, dx);
+      const octant = Math.round(ang / (Math.PI / 4));
+      const a = octant * (Math.PI / 4);
+      const sx = Math.abs(Math.cos(a)) < 0.2 ? 0 : Math.sign(Math.cos(a));
+      const sy = Math.abs(Math.sin(a)) < 0.2 ? 0 : Math.sign(Math.sin(a));
+      const len = Math.hypot(sx, sy) || 1;
+      return { x: sx / len, y: sy / len };
+    };
+
+    container.addEventListener("pointerdown", (e) => {
+      if (document.body.classList.contains("overlay-open")) return;
+      if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+      if (e.clientX < window.innerWidth * 0.42) return;
+      this.swipeOrigin = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false };
+    });
+
+    container.addEventListener("pointermove", (e) => {
+      const s = this.swipeOrigin;
+      if (!s || s.id !== e.pointerId || s.fired) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      if (Math.hypot(dx, dy) >= 22) {
+        s.fired = true;
+        this.swipeDashDir = snap8(dx, dy);
+      }
+    });
+
+    const endSwipe = (e: PointerEvent) => {
+      if (this.swipeOrigin?.id === e.pointerId) {
+        this.swipeOrigin = null;
+      }
+    };
+    container.addEventListener("pointerup", endSwipe);
+    container.addEventListener("pointercancel", endSwipe);
   }
 
   /** Unified key state for physical keyboard and on-screen touch buttons. */
@@ -33,6 +79,9 @@ export class InputManager {
         this.keysJustPressed.add(code);
         if (code === "Space" || code === "KeyZ") {
           this.jumpBufferTimer = 0.12; // 120ms buffer window
+        }
+        if (code === "KeyC" || code === "KeyJ") {
+          this.parryBufferTimer = 0.1; // 100ms parry buffer
         }
       }
       this.keysDown.add(code);
@@ -71,6 +120,9 @@ export class InputManager {
   public update(dt: number): void {
     if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    }
+    if (this.parryBufferTimer > 0) {
+      this.parryBufferTimer = Math.max(0, this.parryBufferTimer - dt);
     }
   }
 
@@ -113,11 +165,32 @@ export class InputManager {
 
   public get dashJustPressed(): boolean {
     return (
-      this.keysJustPressed.has("ShiftLeft") || 
-      this.keysJustPressed.has("ShiftRight") || 
-      this.keysJustPressed.has("KeyX") || 
+      Boolean(this.swipeDashDir) ||
+      this.keysJustPressed.has("ShiftLeft") ||
+      this.keysJustPressed.has("ShiftRight") ||
+      this.keysJustPressed.has("KeyX") ||
       this.keysJustPressed.has("KeyK")
     );
+  }
+
+  public consumeSwipeDashDir(): { x: number; y: number } | null {
+    const dir = this.swipeDashDir;
+    this.swipeDashDir = null;
+    return dir;
+  }
+
+  public get parryJustPressed(): boolean {
+    return (
+      this.keysJustPressed.has("KeyC") ||
+      this.keysJustPressed.has("KeyJ") ||
+      this.parryBufferTimer > 0
+    );
+  }
+
+  public consumeParryBuffer(): void {
+    this.parryBufferTimer = 0;
+    this.keysJustPressed.delete("KeyC");
+    this.keysJustPressed.delete("KeyJ");
   }
 
   public get restartJustPressed(): boolean {
@@ -137,6 +210,9 @@ export class InputManager {
     this.keysJustPressed.clear();
     this.keysJustReleased.clear();
     this.jumpBufferTimer = 0;
+    this.parryBufferTimer = 0;
+    this.swipeDashDir = null;
+    this.swipeOrigin = null;
   }
 }
 

@@ -876,9 +876,10 @@
   </div>
 
   <div id="controls-bar">
-    <div><span class="key-badge">A / D</span> or <span class="key-badge">← / →</span> Move</div>
-    <div><span class="key-badge">SPACE</span> / <span class="key-badge">Z</span> Jump &amp; wall-kick</div>
-    <div><span class="key-badge">SHIFT</span> / <span class="key-badge">X</span> 8-way dash</div>
+    <div><span class="key-badge">A / D</span> Move</div>
+    <div><span class="key-badge">SPACE</span> / <span class="key-badge">Z</span> Jump</div>
+    <div><span class="key-badge">SHIFT</span> / <span class="key-badge">X</span> Dash</div>
+    <div><span class="key-badge">C</span> Parry</div>
     <div><span class="key-badge">R</span> Restart</div>
     <div><span class="key-badge">ESC</span> Pause</div>
     <div><span class="key-badge">M</span> Mute</div>
@@ -892,8 +893,9 @@
       <button type="button" class="tbtn dpad-down" data-virtual-key="ArrowDown" aria-label="Down">▼</button>
     </div>
     <div class="action-pad">
-      <button type="button" class="tbtn dash" data-virtual-key="KeyX">Dash</button>
-      <button type="button" class="tbtn jump" data-virtual-key="Space">Jump</button>
+      <button type="button" class="tbtn dash" data-virtual-key="KeyC" aria-label="Parry" style="border-color: rgba(255,184,0,0.45); color: #ffb800;">Parry</button>
+      <button type="button" class="tbtn dash" data-virtual-key="KeyX" aria-label="Dash (or swipe right side)">Dash</button>
+      <button type="button" class="tbtn jump" data-virtual-key="Space" aria-label="Jump">Jump</button>
     </div>
   </div>
   <button type="button" class="tbtn" id="touch-pause" aria-label="Pause">Pause</button>

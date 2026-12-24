@@ -45,7 +45,7 @@ export interface Portal {
   h: number;
   targetRoom: number; // 1-indexed room id (51 or 0 triggers campaign finale)
   targetSpawn?: Vector2D;
-  /** True if this is a Kaizo fake portal that explodes/teleports when touched */
+  /** True if this is a fake portal that explodes/teleports when touched */
   fake?: boolean;
   /** If fake, whether it already sprang its trap */
   triggered?: boolean;
@@ -86,7 +86,7 @@ export interface FakeFloor {
   alpha?: number;
 }
 
-/** Invisible until the player bumps it from below (classic Kaizo block!) */
+/** Invisible until the player bumps it from below (hidden trap block!) */
 export interface InvisibleBlock {
   x: number;
   y: number;
@@ -246,7 +246,7 @@ export const CHAPTERS: ChapterDef[] = [
     bpm: 128,
     startRoom: 11,
     endRoom: 20,
-    mechanicTag: "Fake Floors & Kaizo Blocks",
+    mechanicTag: "Fake Floors & Hidden Blocks",
   },
   {
     id: 3,
@@ -300,7 +300,7 @@ export const CHAPTERS: ChapterDef[] = [
     bpm: 150,
     startRoom: 41,
     endRoom: 50,
-    mechanicTag: "Full Kaizo Finale",
+    mechanicTag: "Full Trap Finale",
   },
 ];
 
@@ -323,6 +323,8 @@ export interface LevelRecord {
   stars: number;
 }
 
+export type GhostFrame = [t: number, x: number, y: number, facing: number, dashing: 0 | 1];
+
 export interface GameSettings {
   musicVolume: number;   // 0..1
   sfxVolume: number;     // 0..1
@@ -331,9 +333,11 @@ export interface GameSettings {
   screenShake: boolean;
   showTimer: boolean;
   showDeathEchoes: boolean;
+  showGhostReplay: boolean;
   sarcasticQuips: boolean;
   unlockAllLevels: boolean;
-  practiceSlowMo: boolean; // 0.72x assist toggle
+  easyMode: boolean;     // 0.58x air-focus bullet time while jumping/airborne
+  practiceSlowMo: boolean; // 0.72x constant assist toggle
 }
 
 export interface SaveData {
@@ -341,6 +345,7 @@ export interface SaveData {
   totalDeaths: number;
   totalTime: number;
   records: Record<number, LevelRecord>;
+  ghosts: Record<number, GhostFrame[]>;
   settings: GameSettings;
 }
 

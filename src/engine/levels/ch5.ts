@@ -65,7 +65,7 @@ export const CH5_ROOMS: RoomData[] = [
   }),
 
   // =========================================================================
-  // ROOM 42: Memory Leak — crumble bridge + invisible Kaizo blocks + crystal
+  // ROOM 42: Memory Leak — crumble bridge + hidden trap blocks + crystal
   // =========================================================================
   buildRoom({
     id: 42,

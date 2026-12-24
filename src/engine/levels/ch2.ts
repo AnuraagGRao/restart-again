@@ -3,7 +3,7 @@ import { buildRoom, px } from "../levelHelper.ts";
 
 /**
  * CHAPTER 2: MIRAGE PROTOCOL (Rooms 11–20)
- * Violet biome — introduces Fake Floors (F), Invisible Kaizo Blocks (I),
+ * Violet biome — introduces Fake Floors (F), Hidden Trap Blocks (I),
  * and Troll Fake / Fleeing Portals.
  *
  * Grid: 30 cols × 17 rows (TILE_SIZE = 16, 480×270px).
@@ -36,7 +36,7 @@ export const CH2_ROOMS: RoomData[] = [
     ],
   }),
 
-  // 12. Bonk! — jump over spikes with 1 sneaky I invisible Kaizo block at apex
+  // 12. Bonk! — jump over spikes with 1 sneaky I hidden block at apex
   buildRoom({
     id: 12,
     name: "Bonk!",
@@ -218,7 +218,7 @@ export const CH2_ROOMS: RoomData[] = [
     ],
   }),
 
-  // 18. Triple Bonk — climbing puzzle dodging 3 invisible Kaizo blocks on greedy line
+  // 18. Triple Bonk — climbing puzzle dodging 3 hidden blocks on greedy line
   buildRoom({
     id: 18,
     name: "Triple Bonk",

@@ -28,6 +28,12 @@ export interface PlayerState {
   dashTimer: number;
   dashDir: Vector2D;
 
+  // Trap Parry / Deflect (Nine Sols feel!)
+  parryTimer: number;
+  parryCooldown: number;
+  parryIframes: number;
+  parryFlashTimer: number;
+
   // Hit-Stop / Freeze-frame
   freezeTimer: number;
 
@@ -46,19 +52,29 @@ export interface TrapCallbacks {
   onDeath?: (x: number, y: number, cause: string) => void;
   onCheckpoint?: (x: number, y: number) => void;
   onFakePortal?: (flee: boolean) => void;
+  onParry?: (x: number, y: number, cause: string) => void;
+  onSpring?: () => void;
+  onCrusherSlam?: () => void;
+  onDash?: () => void;
 }
 
 export class PhysicsEngine {
-  // Kinetic Constants (locked so all 50 levels are verified solvable!)
+  // Nine Sols / Satori-inspired Kinetic Constants (keeps exact jump peak for all 50 levels!)
   public static readonly RUN_SPEED = 140.0;
   public static readonly GRAVITY = 850.0;
-  public static readonly FAST_FALL_GRAVITY = 1600.0;
+  public static readonly APEX_THRESHOLD = 42.0;
+  public static readonly APEX_GRAVITY_MULT = 0.5;
+  public static readonly FAST_FALL_GRAVITY = 1650.0;
   public static readonly JUMP_FORCE = -275.0;
+  public static readonly JUMP_CUT_MULT = 0.5;
   public static readonly WALL_SLIDE_SPEED = 55.0;
   public static readonly WALL_JUMP_FORCE_X = 175.0;
   public static readonly WALL_JUMP_FORCE_Y = -250.0;
   public static readonly DASH_SPEED = 320.0;
   public static readonly DASH_DURATION = 0.14;
+  public static readonly PARRY_WINDOW = 0.18;
+  public static readonly PARRY_COOLDOWN = 0.42;
+  public static readonly PARRY_BOUNCE_Y = -265.0;
   public static readonly COYOTE_TIME = 0.10; // 100ms
   public static readonly RESPAWN_DELAY = 0.11; // 110ms instant flow state!
 
@@ -113,6 +129,17 @@ export class PhysicsEngine {
     // Update player timers
     if (player.coyoteTimer > 0) player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
     if (player.wallJumpLockTimer > 0) player.wallJumpLockTimer = Math.max(0, player.wallJumpLockTimer - dt);
+    if (player.parryTimer > 0) player.parryTimer = Math.max(0, player.parryTimer - dt);
+    if (player.parryCooldown > 0) player.parryCooldown = Math.max(0, player.parryCooldown - dt);
+    if (player.parryIframes > 0) player.parryIframes = Math.max(0, player.parryIframes - dt);
+    if (player.parryFlashTimer > 0) player.parryFlashTimer = Math.max(0, player.parryFlashTimer - dt);
+
+    // Trigger Trap Parry / Deflect stance
+    if (Input.parryJustPressed && player.parryCooldown <= 0) {
+      player.parryTimer = PhysicsEngine.PARRY_WINDOW;
+      player.parryCooldown = PhysicsEngine.PARRY_COOLDOWN;
+      Input.consumeParryBuffer();
+    }
 
     // Update dash crystals
     for (const c of room.crystals) {
@@ -127,7 +154,7 @@ export class PhysicsEngine {
 
     // Update crumble tiles & crushers & pop spikes
     this.updateCrumbleTiles(room, dt);
-    this.updateCrushers(room, player, dt);
+    this.updateCrushers(room, player, dt, cbs);
     this.updatePopSpikes(room, player, dt);
 
     // 3. Process Air Dash
@@ -144,7 +171,7 @@ export class PhysicsEngine {
       }
     } else {
       if (Input.dashJustPressed && player.hasDash) {
-        this.triggerDash(player);
+        this.triggerDash(player, cbs);
       } else {
         // Horizontal zero-inertia movement
         if (player.wallJumpLockTimer <= 0) {
@@ -178,11 +205,18 @@ export class PhysicsEngine {
           }
         }
 
-        // Variable jump height (fast-fall when button released early)
-        const currentGravity =
-          player.vy < 0 && !Input.jumpHeld
-            ? PhysicsEngine.FAST_FALL_GRAVITY
-            : PhysicsEngine.GRAVITY;
+        // Nine Sols / Satori air feel: apex hang-time + crisp jump-cut + fast-fall
+        if (player.vy < -90 && !Input.jumpHeld) {
+          player.vy *= Math.pow(PhysicsEngine.JUMP_CUT_MULT, dt * 14);
+        }
+        let currentGravity = PhysicsEngine.GRAVITY;
+        if (!player.isGrounded && Math.abs(player.vy) < PhysicsEngine.APEX_THRESHOLD) {
+          currentGravity = PhysicsEngine.GRAVITY * PhysicsEngine.APEX_GRAVITY_MULT;
+        } else if (player.vy < 0 && !Input.jumpHeld) {
+          currentGravity = PhysicsEngine.FAST_FALL_GRAVITY;
+        } else if (player.vy > 0 && Input.moveY > 0) {
+          currentGravity = PhysicsEngine.FAST_FALL_GRAVITY;
+        }
 
         // Wall slide friction
         if (player.isOnWall && player.vy > PhysicsEngine.WALL_SLIDE_SPEED) {
@@ -208,15 +242,16 @@ export class PhysicsEngine {
     this.checkCollisionsAndHazards(player, room, cbs);
   }
 
-  private triggerDash(player: PlayerState): void {
+  private triggerDash(player: PlayerState, cbs?: TrapCallbacks): void {
     player.hasDash = false;
     player.isDashing = true;
     player.dashTimer = PhysicsEngine.DASH_DURATION;
     player.freezeTimer = 0.04;
     this.addShake(5.0);
 
-    let dirX = Input.moveX;
-    let dirY = Input.moveY;
+    const swipeDir = Input.consumeSwipeDashDir();
+    let dirX = swipeDir ? swipeDir.x : Input.moveX;
+    let dirY = swipeDir ? swipeDir.y : Input.moveY;
     if (dirX === 0 && dirY === 0) {
       dirX = player.facing;
       dirY = 0;
@@ -224,7 +259,9 @@ export class PhysicsEngine {
 
     const len = Math.hypot(dirX, dirY);
     player.dashDir = { x: dirX / len, y: dirY / len };
+    if (Math.abs(player.dashDir.x) > 0.1) player.facing = player.dashDir.x > 0 ? 1 : -1;
     Sound.playDash();
+    cbs?.onDash?.();
   }
 
   private getSolidRects(room: RoomData, includeHiddenInvisible = false): Rect[] {
@@ -294,7 +331,7 @@ export class PhysicsEngine {
     player.y += amount;
     player.isGrounded = false;
 
-    // Invisible Kaizo block bonk check when rising from below!
+    // Hidden trap block bonk check when rising from below!
     if (amount < 0) {
       const pRect: Rect = { x: player.x, y: player.y, w: player.w, h: player.h };
       for (const b of room.invisibleBlocks) {
@@ -448,7 +485,36 @@ export class PhysicsEngine {
     }
   }
 
-  private updateCrushers(room: RoomData, player: PlayerState, dt: number): void {
+  private tryParryHit(
+    player: PlayerState,
+    cause: string,
+    cbs?: TrapCallbacks
+  ): boolean {
+    if (player.parryIframes > 0) return true;
+    if (player.parryTimer <= 0) return false;
+
+    player.parryTimer = 0;
+    player.parryCooldown = 0.12;
+    player.parryIframes = 0.24;
+    player.parryFlashTimer = 0.28;
+    player.freezeTimer = 0.08;
+    player.isDashing = false;
+    player.hasDash = true;
+    player.isGrounded = false;
+    player.vy = PhysicsEngine.PARRY_BOUNCE_Y;
+    this.addShake(8.0);
+    Sound.playParry();
+    Particles.emitCrystalBurst(player.x + player.w / 2, player.y + player.h / 2);
+    cbs?.onParry?.(player.x + player.w / 2, player.y + player.h / 2, cause);
+    return true;
+  }
+
+  private updateCrushers(
+    room: RoomData,
+    player: PlayerState,
+    dt: number,
+    cbs?: TrapCallbacks
+  ): void {
     const pRect: Rect = { x: player.x, y: player.y, w: player.w, h: player.h };
     for (const c of room.crushers) {
       if (c.state === "idle") {
@@ -471,6 +537,7 @@ export class PhysicsEngine {
           this.addShake(7.0);
           Sound.playCrusherSlam();
           Particles.emitDust(c.x + c.w / 2, c.y + c.h);
+          cbs?.onCrusherSlam?.();
         }
       } else if (c.state === "wait") {
         c.timer -= dt;
@@ -533,7 +600,9 @@ export class PhysicsEngine {
             h: TILE_SIZE - 6,
           };
           if (this.rectsIntersect(playerRect, spikeRect)) {
-            this.killPlayer(player, room, "spike", cbs);
+            if (!this.tryParryHit(player, "spike", cbs)) {
+              this.killPlayer(player, room, "spike", cbs);
+            }
             return;
           }
         }
@@ -554,7 +623,9 @@ export class PhysicsEngine {
       if (s.progress > 0.45) {
         const spikeRect: Rect = { x: s.x + 3, y: s.y + 3, w: s.w - 6, h: s.h - 6 };
         if (this.rectsIntersect(playerRect, spikeRect)) {
-          this.killPlayer(player, room, "pop_spike", cbs);
+          if (!this.tryParryHit(player, "pop_spike", cbs)) {
+            this.killPlayer(player, room, "pop_spike", cbs);
+          }
           return;
         }
       }
@@ -565,7 +636,9 @@ export class PhysicsEngine {
       if (ts.active) {
         const spikeRect: Rect = { x: ts.x + 3, y: ts.y + 3, w: ts.w - 6, h: ts.h - 6 };
         if (this.rectsIntersect(playerRect, spikeRect)) {
-          this.killPlayer(player, room, "toggle_spike", cbs);
+          if (!this.tryParryHit(player, "toggle_spike", cbs)) {
+            this.killPlayer(player, room, "toggle_spike", cbs);
+          }
           return;
         }
       }
@@ -579,7 +652,9 @@ export class PhysicsEngine {
       const dx = s.x - nearestX;
       const dy = s.y - nearestY;
       if (dx * dx + dy * dy <= hitR * hitR) {
-        this.killPlayer(player, room, "saw", cbs);
+        if (!this.tryParryHit(player, "saw", cbs)) {
+          this.killPlayer(player, room, "saw", cbs);
+        }
         return;
       }
     }
@@ -588,7 +663,9 @@ export class PhysicsEngine {
     for (const c of room.crushers) {
       const inner: Rect = { x: c.x + 1, y: c.y + 1, w: c.w - 2, h: c.h - 2 };
       if (this.rectsIntersect(playerRect, inner)) {
-        this.killPlayer(player, room, "crusher", cbs);
+        if (!this.tryParryHit(player, "crusher", cbs)) {
+          this.killPlayer(player, room, "crusher", cbs);
+        }
         return;
       }
     }
@@ -618,6 +695,7 @@ export class PhysicsEngine {
         this.addShake(3.0);
         Sound.playSpring();
         Particles.emitCrystalBurst(sp.x + sp.w / 2, sp.y + sp.h / 2);
+        cbs?.onSpring?.();
       }
     }
 
@@ -701,6 +779,10 @@ export class PhysicsEngine {
     player.isGrounded = false;
     player.coyoteTimer = 0;
     player.wallJumpLockTimer = 0;
+    player.parryTimer = 0;
+    player.parryCooldown = 0;
+    player.parryIframes = 0;
+    player.parryFlashTimer = 0;
     Sound.playRespawn();
     Particles.emitDust(player.x + player.w / 2, player.y + player.h);
 
