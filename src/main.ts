@@ -52,10 +52,16 @@ function initGame(): void {
   let lastTime = performance.now();
 
   // Gamepad edge tracking
+  let prevGpLeft = false;
+  let prevGpRight = false;
+  let prevGpUp = false;
+  let prevGpDown = false;
   let prevGpJump = false;
   let prevGpDash = false;
   let prevGpRestart = false;
   let prevGpPause = false;
+  let prevGpBack = false;
+  let gpNavCooldown = 0;
 
   const player: PlayerState = {
     x: currentRoom.spawn.x,
@@ -364,38 +370,93 @@ function initGame(): void {
     }
   });
 
-  function pollGamepad(): void {
+  function moveMenuFocus(delta: number): void {
+    const overlay = document.getElementById("ui-overlay");
+    if (!overlay || overlay.classList.contains("hidden")) return;
+    const focusables = Array.from(
+      overlay.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const currentIdx = focusables.indexOf(document.activeElement as HTMLElement);
+    const nextIdx =
+      currentIdx === -1
+        ? 0
+        : (currentIdx + delta + focusables.length) % focusables.length;
+    focusables[nextIdx].focus();
+    Sound.unlock();
+    Sound.playMenuClick();
+  }
+
+  function pollGamepad(dt: number): void {
     const pads = navigator.getGamepads?.();
     if (!pads) return;
     const gp = pads.find((p) => p && p.connected);
     if (!gp) return;
+
     const ax = gp.axes[0] ?? 0;
     const ay = gp.axes[1] ?? 0;
     const left = ax < -0.35 || Boolean(gp.buttons[14]?.pressed);
     const right = ax > 0.35 || Boolean(gp.buttons[15]?.pressed);
     const up = ay < -0.35 || Boolean(gp.buttons[12]?.pressed);
     const down = ay > 0.35 || Boolean(gp.buttons[13]?.pressed);
-    const jump = Boolean(gp.buttons[0]?.pressed);
-    const dash = Boolean(gp.buttons[2]?.pressed || gp.buttons[7]?.pressed || gp.buttons[5]?.pressed);
-    const restart = Boolean(gp.buttons[3]?.pressed);
-    const pause = Boolean(gp.buttons[9]?.pressed);
+    const jump = Boolean(gp.buttons[0]?.pressed); // A / Cross
+    const back = Boolean(gp.buttons[1]?.pressed); // B / Circle
+    const dash = Boolean(gp.buttons[2]?.pressed || gp.buttons[7]?.pressed || gp.buttons[5]?.pressed); // X / Square / RB / RT
+    const restart = Boolean(gp.buttons[3]?.pressed); // Y / Triangle
+    const pause = Boolean(gp.buttons[9]?.pressed); // Start / Options
 
-    Input.setVirtualKey("ArrowLeft", left);
-    Input.setVirtualKey("ArrowRight", right);
-    Input.setVirtualKey("ArrowUp", up);
-    Input.setVirtualKey("ArrowDown", down);
-    if (jump !== prevGpJump) Input.setVirtualKey("Space", jump);
-    if (dash !== prevGpDash) Input.setVirtualKey("KeyX", dash);
-    if (restart && !prevGpRestart) Input.setVirtualKey("KeyR", true);
-    if (!restart && prevGpRestart) Input.setVirtualKey("KeyR", false);
-    if (pause && !prevGpPause) {
-      if (mode === "playing") enterPause();
-      else if (mode === "paused") resumePlaying();
+    if (left || right || up || down || jump || back || dash || restart || pause) {
+      Sound.unlock();
+      if (mode === "menu") Music.start(0);
     }
+
+    if (gpNavCooldown > 0) gpNavCooldown = Math.max(0, gpNavCooldown - dt);
+
+    if (mode !== "playing") {
+      // Menu navigation: D-pad/stick moves focus, A/Cross clicks, B/Circle backs out, Start resumes.
+      if ((down && (!prevGpDown || gpNavCooldown === 0)) || (right && (!prevGpRight || gpNavCooldown === 0))) {
+        moveMenuFocus(1);
+        gpNavCooldown = 0.22;
+      } else if ((up && (!prevGpUp || gpNavCooldown === 0)) || (left && (!prevGpLeft || gpNavCooldown === 0))) {
+        moveMenuFocus(-1);
+        gpNavCooldown = 0.22;
+      }
+      if (jump && !prevGpJump) {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active.closest("#ui-overlay")) {
+          active.click();
+        } else {
+          moveMenuFocus(1);
+          (document.activeElement as HTMLElement | null)?.click?.();
+        }
+      }
+      if (back && !prevGpBack) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape" }));
+      }
+      if (pause && !prevGpPause && mode === "paused") {
+        resumePlaying();
+      }
+    } else {
+      // Gameplay: only emit on edges so an idle plugged-in controller NEVER clobbers keyboard Arrow keys!
+      if (left !== prevGpLeft) Input.setVirtualKey("ArrowLeft", left);
+      if (right !== prevGpRight) Input.setVirtualKey("ArrowRight", right);
+      if (up !== prevGpUp) Input.setVirtualKey("ArrowUp", up);
+      if (down !== prevGpDown) Input.setVirtualKey("ArrowDown", down);
+      if (jump !== prevGpJump) Input.setVirtualKey("Space", jump);
+      if (dash !== prevGpDash) Input.setVirtualKey("KeyX", dash);
+      if (restart !== prevGpRestart) Input.setVirtualKey("KeyR", restart);
+      if (pause && !prevGpPause) enterPause();
+    }
+
+    prevGpLeft = left;
+    prevGpRight = right;
+    prevGpUp = up;
+    prevGpDown = down;
     prevGpJump = jump;
     prevGpDash = dash;
     prevGpRestart = restart;
     prevGpPause = pause;
+    prevGpBack = back;
   }
 
   function resize(): void {
@@ -427,7 +488,7 @@ function initGame(): void {
     lastTime = now;
     globalTime += rawDt;
 
-    pollGamepad();
+    pollGamepad(rawDt);
 
     if (mode === "playing") {
       const timeScale = save.settings.practiceSlowMo ? 0.72 : 1.0;
