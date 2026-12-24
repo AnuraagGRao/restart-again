@@ -1,3 +1,8 @@
+import { getCharacterById } from "./Characters.ts";
+import { getCharacterSprite } from "./charactersSprites.ts";
+import type { BossState, PipFollower } from "./Bosses.ts";
+import { getBossSprite } from "./bossSprites.ts";
+import { getCageSprite, getPipSprite } from "./pipSprites.ts";
 import { Particles } from "./Particles.ts";
 import { PlayerState } from "./Physics.ts";
 import {
@@ -21,7 +26,6 @@ import {
   getFakeFloorSprite,
   getFakePortalSprite,
   getInvisibleBlockSprite,
-  getPlayerSprite,
   getPortalSprite,
   getSawSprite,
   getSolidTileSprite,
@@ -41,6 +45,54 @@ function formatTime(seconds: number): string {
 function getChapterById(chapterId: number): ChapterDef {
   const idx = Math.max(0, Math.min(CHAPTERS.length - 1, Math.floor(chapterId) - 1));
   return CHAPTERS[idx];
+}
+
+/** Cheap deterministic 0..1 hash for stable, allocation-free backdrop math. */
+function hash01(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+// Cache the chapter backdrop gradient so the per-frame backdrop stays allocation-light.
+let backdropGradKey = "";
+let backdropGradCtx: CanvasRenderingContext2D | null = null;
+let backdropGrad: CanvasGradient | null = null;
+
+function getBackdropGradient(
+  ctx: CanvasRenderingContext2D,
+  h: number,
+  chapter: ChapterDef
+): CanvasGradient {
+  const key = `${chapter.id}_${h}_${chapter.bgTop}_${chapter.bgBottom}`;
+  if (backdropGrad && backdropGradKey === key && backdropGradCtx === ctx) {
+    return backdropGrad;
+  }
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, chapter.bgTop);
+  grad.addColorStop(1, chapter.bgBottom);
+  backdropGrad = grad;
+  backdropGradKey = key;
+  backdropGradCtx = ctx;
+  return grad;
+}
+
+// Best-run ghost sprites are cached with a translucent gold tint baked in.
+const goldGhostCache = new Map<string, HTMLCanvasElement>();
+
+function getGoldGhostSprite(source: HTMLCanvasElement, key: string): HTMLCanvasElement {
+  const cached = goldGhostCache.get(key);
+  if (cached) return cached;
+  const c = document.createElement("canvas");
+  c.width = source.width;
+  c.height = source.height;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(source, 0, 0);
+  g.globalCompositeOperation = "source-atop";
+  g.fillStyle = "rgba(255, 184, 0, 0.72)";
+  g.fillRect(0, 0, c.width, c.height);
+  goldGhostCache.set(key, c);
+  return c;
 }
 
 function drawRoundedRectPath(
@@ -90,12 +142,16 @@ export class GameRenderer {
     quip: QuipToast | null,
     deathEchoes: DeathEcho[],
     ghostFrame?: GhostFrame | null,
-    airFocusActive = false
+    airFocusActive = false,
+    selectedCharacterId = "runner",
+    activeBoss: BossState | null = null,
+    pipFollowers: PipFollower[] = []
   ): void {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
     const chapter = getChapterForRoom(room.id);
+    const char = getCharacterById(selectedCharacterId);
 
     // 1. Camera Follow (Clamped to Room Bounds)
     const targetCamX = player.x + player.w / 2 - w / 2;
@@ -115,8 +171,32 @@ export class GameRenderer {
 
     ctx.imageSmoothingEnabled = false;
 
-    // 2. Chapter Gradient Backdrop (Screen Space)
-    this.drawChapterBackdrop(ctx, w, h, chapter, elapsedTime, this.cameraX, this.cameraY);
+    // 2. Chapter Gradient Backdrop (or Boss Arena non-cyber atmosphere!)
+    if (activeBoss) {
+      const bGrad = ctx.createLinearGradient(0, 0, 0, h);
+      bGrad.addColorStop(0, activeBoss.def.bgTop);
+      bGrad.addColorStop(1, activeBoss.def.bgBottom);
+      ctx.fillStyle = bGrad;
+      ctx.fillRect(0, 0, w, h);
+      // Warm atmospheric arch silhouettes behind boss arena
+      ctx.fillStyle = hexToRgba(activeBoss.def.accent, 0.06);
+      for (let i = 0; i < 4; i++) {
+        const ax = 48 + i * 112;
+        ctx.fillRect(ax, 38, 42, h - 50);
+        ctx.beginPath();
+        ctx.arc(ax + 21, 38, 21, Math.PI, 0);
+        ctx.fill();
+      }
+      // Subtle floating dust motes
+      for (let i = 0; i < 12; i++) {
+        const mx = ((i * 53 + elapsedTime * (8 + (i % 3) * 4)) % w);
+        const my = ((i * 31 - elapsedTime * (6 + (i % 4) * 3)) % h + h) % h;
+        ctx.fillStyle = hexToRgba(activeBoss.def.accent, 0.14);
+        ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
+      }
+    } else {
+      this.drawChapterBackdrop(ctx, w, h, chapter, elapsedTime, this.cameraX, this.cameraY);
+    }
 
     ctx.save();
     ctx.translate(-Math.round(this.cameraX + shakeX), -Math.round(this.cameraY + shakeY));
@@ -395,28 +475,107 @@ export class GameRenderer {
       }
     }
 
-    // 17. Ghost Trails
+    // 17. Ghost Trails (signature character trail color!)
     for (const g of Particles.ghostTrails) {
       ctx.save();
       ctx.globalAlpha = g.alpha * 0.45;
-      ctx.fillStyle = g.color === "#00f0ff" ? chapter.accent : g.color;
+      ctx.fillStyle =
+        g.color === "#00f0ff" || g.color === char.trailColor ? char.trailColor : g.color;
       ctx.fillRect(Math.round(g.x), Math.round(g.y), g.w, g.h);
       ctx.restore();
     }
 
-    // 17.5 Speedrun Best-Run Ghost Replay (translucent gold silhouette!)
+    // 17.5 Speedrun Best-Run Ghost Replay (selected character, translucent gold silhouette!)
     if (settings.showGhostReplay && ghostFrame) {
       const [, gx, gy, gFacing, gDashing] = ghostFrame;
-      const gSprite = getPlayerSprite(gDashing ? "dash" : "run1", true, "#ffb800");
+      const gFrame: PlayerAnimFrame = gDashing ? "dash" : "run1";
+      const gSprite = getGoldGhostSprite(
+        getCharacterSprite(char.id, gFrame, true),
+        `${char.id}_${gFrame}`
+      );
       ctx.save();
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.32;
       ctx.translate(Math.round(gx + player.w / 2), Math.round(gy + player.h));
       ctx.scale(gFacing < 0 ? -1 : 1, 1);
       ctx.drawImage(gSprite, -Math.floor(gSprite.width / 2), -gSprite.height);
       ctx.restore();
     }
 
-    // 18. Pixel-Art Player Character (layered aura, zero shadowBlur)
+    // 17.8 Cute Rescued Pip Companion Parade trailing behind the player!
+    if (pipFollowers.length > 0) {
+      const pipFrame = Math.floor(elapsedTime * 5) % 2;
+      for (const f of pipFollowers) {
+        const ps = getPipSprite(f.pipId, pipFrame);
+        ctx.save();
+        ctx.translate(Math.round(f.x + 5), Math.round(f.y + 10));
+        ctx.scale(f.facing < 0 ? -1 : 1, 1);
+        ctx.drawImage(ps, -Math.floor(ps.width / 2), -ps.height);
+        ctx.restore();
+      }
+    }
+
+    // 17.9 Active Boss, Trapped Pip Cage & Projectiles!
+    if (activeBoss) {
+      // Trapped Pip in cage at the right edge of the arena
+      const cageSprite = getCageSprite(activeBoss.cageBroken);
+      const cxCage = Math.round(activeBoss.cageX);
+      const cyCage = Math.round(activeBoss.cageY);
+      ctx.drawImage(cageSprite, cxCage, cyCage);
+      if (!activeBoss.cageBroken) {
+        const pSprite = getPipSprite(activeBoss.def.pipId, Math.floor(elapsedTime * 4) % 2);
+        const hop = Math.round(Math.sin(elapsedTime * 6) * 1.2);
+        ctx.drawImage(pSprite, cxCage + Math.floor((cageSprite.width - pSprite.width) / 2), cyCage + 8 + hop);
+      } else if (activeBoss.pipRescueTimer < 1.9) {
+        const pSprite = getPipSprite(activeBoss.def.pipId, Math.floor(elapsedTime * 10) % 2);
+        const hop = Math.abs(Math.sin(elapsedTime * 12)) * 12;
+        ctx.drawImage(pSprite, cxCage + 4, Math.round(cyCage + 6 - hop));
+      }
+
+      // Boss sprite
+      if (activeBoss.state !== "defeated" || activeBoss.pipRescueTimer < 0.48) {
+        const animPhase = Math.floor(elapsedTime * 6) % 2;
+        const bSprite = getBossSprite(activeBoss.def.id, activeBoss.state, animPhase);
+        const bcx = Math.round(activeBoss.x + activeBoss.w / 2);
+        const bBottom = Math.round(activeBoss.y + activeBoss.h);
+        const isFlashing = activeBoss.flashTimer > 0 && Math.floor(elapsedTime * 30) % 2 === 0;
+
+        if (activeBoss.state === "telegraph") {
+          ctx.fillStyle = "rgba(255, 70, 85, 0.22)";
+          ctx.beginPath();
+          ctx.arc(bcx, Math.round(activeBoss.y + activeBoss.h / 2), Math.max(activeBoss.w, activeBoss.h) * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.save();
+        if (isFlashing) ctx.globalAlpha = 0.55;
+        ctx.translate(bcx, bBottom);
+        ctx.scale(activeBoss.facing > 0 ? -1 : 1, 1);
+        ctx.drawImage(bSprite, -Math.floor(bSprite.width / 2), -bSprite.height);
+        ctx.restore();
+      }
+
+      // Boss projectiles (golden pulsing ring = PARRYABLE back into the boss!)
+      for (const proj of activeBoss.projectiles) {
+        const px = Math.round(proj.x);
+        const py = Math.round(proj.y);
+        if (proj.parryable && !proj.reflected) {
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.9)";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(px, py, proj.r + 2.5 + Math.sin(elapsedTime * 18) * 1.2, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = proj.reflected ? "#ffffff" : proj.color;
+        ctx.beginPath();
+        ctx.arc(px, py, proj.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = proj.reflected ? "#fde047" : "rgba(255, 255, 255, 0.55)";
+        ctx.beginPath();
+        ctx.arc(px - 1.5, py - 1.5, Math.max(1.5, proj.r * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 18. Pixel-Art Player Character (selected skin, layered aura, zero shadowBlur)
     if (!player.isDead) {
       let frame: PlayerAnimFrame = "idle";
       if (player.isDashing) {
@@ -427,15 +586,18 @@ export class GameRenderer {
         frame = Math.floor(elapsedTime * 14) % 2 === 0 ? "run1" : "run2";
       }
 
-      const sprite = getPlayerSprite(frame, player.hasDash, chapter.accent);
+      const sprite = getCharacterSprite(char.id, frame, player.hasDash);
       const cx = Math.round(player.x + player.w / 2);
+      const cy = Math.round(player.y + player.h / 2);
+      const chainActive = player.parryChain >= 2 && player.parryChainTimer > 0;
+      const chainPulse = 0.5 + 0.5 * Math.sin(elapsedTime * (7 + player.parryChain));
 
       // Active Parry stance ring
       if (player.parryTimer > 0) {
         ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(cx, Math.round(player.y + player.h / 2), 11, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 11, 0, Math.PI * 2);
         ctx.stroke();
       }
       // Successful Parry golden shockwave ring
@@ -444,21 +606,44 @@ export class GameRenderer {
         ctx.strokeStyle = `rgba(255, 214, 70, ${(1 - pRatio).toFixed(2)})`;
         ctx.lineWidth = Math.max(0.8, 2.5 - pRatio * 1.6);
         ctx.beginPath();
-        ctx.arc(cx, Math.round(player.y + player.h / 2), 10 + pRatio * 18, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 10 + pRatio * 18, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Parry Chain halo (pulsing golden/white link arcs, radius grows gently with chain)
+      if (chainActive) {
+        const chain = player.parryChain;
+        const spin = elapsedTime * (1.1 + chain * 0.18);
+        const radius = 12 + Math.min(7, chain) + chainPulse * 2;
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = `rgba(255, 214, 70, ${(0.3 + chainPulse * 0.28).toFixed(2)})`;
+        for (let i = 0; i < chain; i++) {
+          const a0 = spin + (i / chain) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, a0, a0 + (Math.PI * 2 / chain) * 0.62);
+          ctx.stroke();
+        }
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.16 + chainPulse * 0.2).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius - 2.5, -spin * 0.8, -spin * 0.8 + Math.PI * 1.25);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(0, 240, 255, ${(0.12 + chainPulse * 0.16).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 2, spin * 1.15, spin * 1.15 + Math.PI * 0.8);
         ctx.stroke();
       }
 
       if (player.hasDash) {
-        ctx.fillStyle = hexToRgba(chapter.accent, frame === "dash" ? 0.22 : 0.11);
+        ctx.fillStyle = hexToRgba(char.trailColor, frame === "dash" ? 0.22 : 0.11);
         ctx.beginPath();
-        ctx.arc(cx, Math.round(player.y + player.h / 2), frame === "dash" ? 11 : 8.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy, frame === "dash" ? 11 : 8.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       if (frame === "dash") {
-        const cy = Math.round(player.y + player.h / 2);
         const dirX = player.dashDir.x !== 0 ? player.dashDir.x : player.facing;
         ctx.translate(cx, cy);
         ctx.scale(dirX < 0 ? -1 : 1, 1);
@@ -471,6 +656,31 @@ export class GameRenderer {
         ctx.drawImage(sprite, -Math.floor(sprite.width / 2), -sprite.height);
       }
       ctx.restore();
+
+      // Parry Chain counter badge (crisp floating pill right above the head)
+      if (chainActive) {
+        const chain = player.parryChain;
+        const label = `PARRY x${chain}!`;
+        ctx.font = "bold 7px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const tw = Math.ceil(ctx.measureText(label).width);
+        const pillW = tw + 10;
+        const pillH = 11;
+        const bx = Math.round(cx - pillW / 2);
+        const by = Math.round(player.y - 15);
+        drawRoundedRectPath(ctx, bx, by, pillW, pillH, 3);
+        ctx.fillStyle = "rgba(6, 9, 15, 0.92)";
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255, 214, 70, ${(0.55 + chainPulse * 0.35).toFixed(2)})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = `rgba(0, 240, 255, ${(0.22 + chainPulse * 0.25).toFixed(2)})`;
+        ctx.fillRect(bx + 2, by + pillH - 2, pillW - 4, 1);
+        ctx.fillStyle = "#fff7d6";
+        ctx.fillText(label, cx, by + Math.floor(pillH / 2) + 1);
+        ctx.textBaseline = "alphabetic";
+      }
     }
 
     // 19. Particles
@@ -505,6 +715,38 @@ export class GameRenderer {
 
     // 21. Minimal Razor-Sharp Top HUD Bar (22px height)
     this.drawHud(ctx, w, room, chapter, player, roomTime, settings, best);
+
+    // 21.5 Retro Boss HP Bar (bottom-top floating bar when fighting a boss/mini-boss)
+    if (activeBoss && activeBoss.state !== "defeated") {
+      const barW = 200;
+      const barH = 8;
+      const bx = Math.round(w / 2 - barW / 2);
+      const by = 28;
+      ctx.fillStyle = "rgba(6, 9, 15, 0.88)";
+      ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 16);
+      ctx.strokeStyle = hexToRgba(activeBoss.def.accent, 0.75);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx - 2.5, by - 2.5, barW + 5, barH + 15);
+      ctx.font = "bold 7px monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = activeBoss.def.accent;
+      ctx.fillText(
+        `${activeBoss.def.isMini ? "MINI-BOSS · " : ""}${activeBoss.def.name.toUpperCase()}`,
+        w / 2,
+        by + 4
+      );
+      const hpBarY = by + 7;
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(bx, hpBarY, barW, 5);
+      const ratio = Math.max(0, activeBoss.hp / Math.max(1, activeBoss.maxHp));
+      ctx.fillStyle = activeBoss.phase === 2 ? "#ff4655" : activeBoss.def.accent;
+      ctx.fillRect(bx, hpBarY, Math.round(barW * ratio), 5);
+      // Segment notches for exact HP ticks
+      ctx.fillStyle = "rgba(6, 9, 15, 0.85)";
+      for (let i = 1; i < activeBoss.maxHp; i++) {
+        ctx.fillRect(Math.round(bx + (barW * i) / activeBoss.maxHp), hpBarY, 1, 5);
+      }
+    }
 
     // 22. Centered Room / Chapter Transition Banner
     if (banner && banner.ttl > 0) {
@@ -612,11 +854,27 @@ export class GameRenderer {
     camX: number,
     camY: number
   ): void {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, chapter.bgTop);
-    grad.addColorStop(1, chapter.bgBottom);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getBackdropGradient(ctx, h, chapter);
     ctx.fillRect(0, 0, w, h);
+
+    // Rich atmospheric biome silhouettes (low-contrast, deterministic, zero shadowBlur)
+    switch (chapter.id) {
+      case 1:
+        this.drawBootSectorBiome(ctx, w, h, chapter, time, camX, camY);
+        break;
+      case 2:
+        this.drawMirageBiome(ctx, w, h, chapter, time, camX, camY);
+        break;
+      case 3:
+        this.drawFoundryBiome(ctx, w, h, chapter, time, camX, camY);
+        break;
+      case 4:
+        this.drawPulseBiome(ctx, w, h, chapter, time, camX, camY);
+        break;
+      default:
+        this.drawKernelBiome(ctx, w, h, chapter, time, camX, camY);
+        break;
+    }
 
     // Subtle deep parallax grid
     ctx.strokeStyle = chapter.gridColor;
@@ -647,6 +905,557 @@ export class GameRenderer {
       ctx.fillStyle = hexToRgba(i % 4 === 0 ? "#ffffff" : chapter.accent, a);
       const sz = i % 5 === 0 ? 2 : 1;
       ctx.fillRect(Math.round(mx), Math.round(my), sz, sz);
+    }
+  }
+
+  // ── Biome backdrops ─────────────────────────────────────────────────────────
+  // Pure screen-space silhouettes: deterministic math, no shadowBlur, no
+  // arrays/objects in hot loops, pixel-aligned rects & crisp 1px strokes.
+
+  /** Ch1 Boot Sector: server-rack skyscrapers, LED rows, scanline horizon, data rain. */
+  private drawBootSectorBiome(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    chapter: ChapterDef,
+    time: number,
+    camX: number,
+    camY: number
+  ): void {
+    const horizonY = Math.round(h * 0.64 - camY * 0.02);
+
+    // Layered server-rack skyscraper silhouettes (3 parallax depths)
+    for (let layer = 0; layer < 3; layer++) {
+      const spacing = 52 + layer * 16;
+      const speed = 0.1 + layer * 0.09;
+      const offset = (((-camX * speed) % spacing) + spacing) % spacing;
+      const baseY = horizonY + layer * 6;
+      const towerW = 20 + layer * 7;
+      const bodyColor = `rgba(7, 16, 28, ${0.42 + layer * 0.14})`;
+      const edgeColor = hexToRgba(chapter.accent, 0.07 + layer * 0.035);
+      const ledCyan = hexToRgba(chapter.accent, 0.16 + layer * 0.04);
+      const ledAmber = hexToRgba("#ffb800", 0.14 + layer * 0.04);
+      const cols = Math.ceil(w / spacing) + 2;
+
+      for (let i = -1; i < cols; i++) {
+        const seed = i * 3.7 + layer * 41.3;
+        const x = Math.round(offset + i * spacing);
+        const towerH = Math.round(h * (0.1 + hash01(seed) * 0.24) * (1 - layer * 0.18));
+        const top = baseY - towerH;
+
+        ctx.fillStyle = bodyColor;
+        ctx.fillRect(x, top, towerW, baseY - top);
+
+        // Roof + left edge catch-light
+        ctx.fillStyle = edgeColor;
+        ctx.fillRect(x, top, towerW, 1);
+        ctx.fillRect(x, top, 1, baseY - top);
+
+        // Batched blinking LED rows (cyan base, amber accents)
+        ctx.beginPath();
+        for (let ry = top + 5; ry < baseY - 3; ry += 9) {
+          for (let rx = x + 4; rx <= x + towerW - 3; rx += 7) {
+            if (Math.sin(time * (2.2 + ((rx + ry) & 3)) + rx * 0.35 + ry * 0.7 + seed) > 0.1) {
+              ctx.rect(rx, ry, 1, 1);
+            }
+          }
+        }
+        ctx.fillStyle = ledCyan;
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let ry = top + 5; ry < baseY - 3; ry += 9) {
+          for (let rx = x + 4; rx <= x + towerW - 3; rx += 7) {
+            if ((rx + ry) % 3 === 0 && Math.sin(time * 1.6 + rx + ry * 0.5 + seed) > 0) {
+              ctx.rect(rx, ry, 1, 1);
+            }
+          }
+        }
+        ctx.fillStyle = ledAmber;
+        ctx.fill();
+
+        // Occasional antenna with beacon tip on the front layer
+        if (layer === 2 && hash01(seed + 1.7) > 0.55) {
+          const ax = x + Math.floor(towerW / 2);
+          ctx.fillStyle = edgeColor;
+          ctx.fillRect(ax, top - 6, 1, 6);
+          if (Math.sin(time * 3 + seed) > 0) {
+            ctx.fillStyle = ledAmber;
+            ctx.fillRect(ax, top - 7, 1, 1);
+          }
+        }
+      }
+    }
+
+    // Crisp horizon scanline bar with a slow sweeping highlight
+    ctx.fillStyle = hexToRgba(chapter.accent, 0.13);
+    ctx.fillRect(0, horizonY, w, 1);
+    ctx.fillStyle = hexToRgba(chapter.accent, 0.07);
+    ctx.fillRect(0, horizonY + 3, w, 1);
+    const scanX = Math.round(((time * 30) % (w + 90)) - 45);
+    ctx.fillStyle = hexToRgba("#ffffff", 0.16);
+    ctx.fillRect(scanX, horizonY, 52, 1);
+
+    // Subtle rising cyan data rain streaks
+    const rainA = hexToRgba(chapter.accent, 0.07);
+    const rainB = hexToRgba(chapter.accent, 0.12);
+    for (let i = 0; i < 16; i++) {
+      const sx = Math.round((((hash01(i * 5.9) * w - camX * 0.16) % w) + w) % w);
+      const speed = 18 + hash01(i * 2.3) * 34;
+      const span = h + 32;
+      const sy = Math.round(span - ((hash01(i * 8.1) * span + time * speed) % span)) - 16;
+      const len = 3 + Math.floor(hash01(i * 4.4) * 7);
+      ctx.fillStyle = i % 3 === 0 ? rainB : rainA;
+      ctx.fillRect(sx, sy, 1, len);
+    }
+  }
+
+  /** Ch2 Mirage Protocol: fractured mirror monoliths, glitch diamonds, warped gothic arches. */
+  private drawMirageBiome(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    chapter: ChapterDef,
+    time: number,
+    camX: number,
+    camY: number
+  ): void {
+    const accent = chapter.accent;
+
+    // Tall warped Gothic/cyber arches receding into fog (far → near)
+    ctx.lineWidth = 1;
+    for (let i = 5; i >= 0; i--) {
+      const depth = i / 5;
+      const archCenter = w * 0.5 - camX * (0.03 + depth * 0.05);
+      const archW = Math.round(38 + depth * 150);
+      const archH = Math.round(h * (0.32 + depth * 0.5));
+      const baseY = Math.round(h * 0.88 - camY * (0.02 + depth * 0.03));
+      const x = Math.round(archCenter - archW / 2);
+      const topY = baseY - archH;
+      const sway = Math.sin(time * 0.5 + i * 1.3) * (1.5 + depth * 3);
+      const apexX = Math.round(x + archW / 2 + sway);
+      const shoulderY = topY + Math.round(archW * 0.55);
+
+      ctx.strokeStyle = hexToRgba(accent, 0.1 + (1 - depth) * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(x, baseY);
+      ctx.lineTo(x, shoulderY);
+      ctx.quadraticCurveTo(x, topY + Math.round(archW * 0.1), apexX, topY);
+      ctx.quadraticCurveTo(
+        x + archW,
+        topY + Math.round(archW * 0.1),
+        x + archW,
+        shoulderY
+      );
+      ctx.lineTo(x + archW, baseY);
+      ctx.stroke();
+
+      // Inner rib arch
+      const inset = Math.max(3, Math.round(archW * 0.12));
+      ctx.strokeStyle = hexToRgba(accent, 0.06 + (1 - depth) * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(x + inset, baseY);
+      ctx.lineTo(x + inset, topY + Math.round(archW * 0.6));
+      ctx.quadraticCurveTo(
+        x + inset,
+        topY + Math.round(archW * 0.22),
+        apexX,
+        topY + inset
+      );
+      ctx.quadraticCurveTo(
+        x + archW - inset,
+        topY + Math.round(archW * 0.22),
+        x + archW - inset,
+        topY + Math.round(archW * 0.6)
+      );
+      ctx.lineTo(x + archW - inset, baseY);
+      ctx.stroke();
+
+      // Cross brace
+      if (i % 2 === 0) {
+        ctx.fillStyle = hexToRgba(accent, 0.05 + (1 - depth) * 0.04);
+        ctx.fillRect(x + inset, topY + Math.round(archH * 0.45), archW - inset * 2, 1);
+      }
+    }
+
+    // Receding fog bands
+    ctx.fillStyle = hexToRgba(accent, 0.035);
+    ctx.fillRect(0, Math.round(h * 0.56), w, Math.round(h * 0.05));
+    ctx.fillStyle = hexToRgba(accent, 0.025);
+    ctx.fillRect(0, Math.round(h * 0.66), w, Math.round(h * 0.04));
+
+    // Fractured violet mirror monoliths at staggered parallax depths
+    for (let i = 0; i < 7; i++) {
+      const depth = hash01(i * 5.1);
+      const speed = 0.05 + depth * 0.13;
+      const span = w + 140;
+      const mx = Math.round((((hash01(i * 2.3) * span - camX * speed) % span) + span) % span - 70);
+      const my = Math.round(
+        h * (0.18 + hash01(i * 4.7) * 0.42) + Math.sin(time * 0.5 + i * 1.9) * 6 - camY * 0.05
+      );
+      const mw = Math.round(9 + depth * 20);
+      const mh = Math.round(30 + depth * 64);
+      const lean = Math.round(Math.sin(time * 0.4 + i * 1.7) * (1.5 + depth * 4));
+
+      ctx.fillStyle = hexToRgba(accent, 0.05 + depth * 0.07);
+      ctx.beginPath();
+      ctx.moveTo(mx + lean, my);
+      ctx.lineTo(mx + mw + lean, my - 4);
+      ctx.lineTo(mx + mw, my + mh);
+      ctx.lineTo(mx, my + mh + 3);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = hexToRgba("#e9d5ff", 0.07 + depth * 0.07);
+      ctx.stroke();
+
+      // Mirror fracture line
+      ctx.strokeStyle = hexToRgba(accent, 0.1 + depth * 0.06);
+      ctx.beginPath();
+      ctx.moveTo(mx + Math.round(mw * 0.3), my + 5);
+      ctx.lineTo(mx + Math.round(mw * 0.65), my + Math.round(mh * 0.4));
+      ctx.lineTo(mx + Math.round(mw * 0.35), my + Math.round(mh * 0.72));
+      ctx.stroke();
+
+      // Sheen highlight
+      ctx.fillStyle = hexToRgba("#ffffff", 0.05 + depth * 0.04);
+      ctx.fillRect(mx + Math.max(1, Math.round(mw * 0.18)), my + 4, 1, Math.max(2, mh - 10));
+    }
+
+    // Hollow drifting glitch diamonds (chromatic split on the glitch beat)
+    for (let i = 0; i < 8; i++) {
+      const span = w + 60;
+      const dx = Math.round(
+        (((hash01(i * 9.7) * span - camX * (0.12 + (i % 3) * 0.05) + time * (5 + i)) % span) + span) %
+          span -
+          30
+      );
+      const dy = Math.round(
+        h * 0.12 + hash01(i * 3.3) * h * 0.5 + Math.sin(time * 1.1 + i * 2.1) * 9 - camY * 0.04
+      );
+      const dr = 3 + (i % 3) * 3;
+      const glitch = Math.sin(time * 4.3 + i * 2.7) > 0.86;
+      const ox = glitch ? 2 : 0;
+
+      ctx.strokeStyle = hexToRgba("#22d3ee", glitch ? 0.16 : 0.05);
+      ctx.beginPath();
+      ctx.moveTo(dx - dr - ox, dy);
+      ctx.lineTo(dx - ox, dy - dr);
+      ctx.lineTo(dx + dr - ox, dy);
+      ctx.lineTo(dx - ox, dy + dr);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = hexToRgba("#f472b6", glitch ? 0.16 : 0.05);
+      ctx.beginPath();
+      ctx.moveTo(dx - dr + ox, dy);
+      ctx.lineTo(dx + ox, dy - dr);
+      ctx.lineTo(dx + dr + ox, dy);
+      ctx.lineTo(dx + ox, dy + dr);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = hexToRgba(accent, 0.13);
+      ctx.beginPath();
+      ctx.moveTo(dx - dr, dy);
+      ctx.lineTo(dx, dy - dr);
+      ctx.lineTo(dx + dr, dy);
+      ctx.lineTo(dx, dy + dr);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  /** Ch3 Grinder Foundry: rotating gears, smokestacks, molten vents, rising embers. */
+  private drawFoundryBiome(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    chapter: ChapterDef,
+    time: number,
+    camX: number,
+    camY: number
+  ): void {
+    const horizonY = Math.round(h * 0.72 - camY * 0.02);
+
+    // Large rotating industrial gear silhouettes (clean simple-path teeth)
+    for (let gi = 0; gi < 3; gi++) {
+      const gx = Math.round(w * (0.18 + gi * 0.32) - camX * (0.03 + gi * 0.02));
+      const gy = Math.round(horizonY - h * (0.08 + gi * 0.05));
+      const gr = Math.round(h * (0.15 + gi * 0.05));
+      const teeth = 10 + gi * 2;
+      const rot = time * (gi % 2 === 0 ? 0.16 : -0.12) + gi * 0.8;
+      const rInner = Math.round(gr * 0.82);
+      const rHub = Math.round(gr * 0.34);
+      const step = (Math.PI * 2) / teeth;
+
+      ctx.beginPath();
+      for (let t = 0; t < teeth; t++) {
+        const a = rot + t * step;
+        const a2 = a + step * 0.55;
+        const a3 = a + step;
+        if (t === 0) {
+          ctx.moveTo(gx + Math.cos(a) * rInner, gy + Math.sin(a) * rInner);
+        }
+        ctx.lineTo(gx + Math.cos(a) * gr, gy + Math.sin(a) * gr);
+        ctx.lineTo(gx + Math.cos(a2) * gr, gy + Math.sin(a2) * gr);
+        ctx.lineTo(gx + Math.cos(a2) * rInner, gy + Math.sin(a2) * rInner);
+        ctx.lineTo(gx + Math.cos(a3) * rInner, gy + Math.sin(a3) * rInner);
+      }
+      ctx.closePath();
+      ctx.moveTo(gx + rHub, gy);
+      ctx.arc(gx, gy, rHub, 0, Math.PI * 2, true);
+      ctx.fillStyle = "rgba(26, 16, 4, 0.55)";
+      ctx.fill("evenodd");
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.09 + gi * 0.02);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Spokes
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.06);
+      ctx.beginPath();
+      for (let s = 0; s < 4; s++) {
+        const sa = rot + (s * Math.PI) / 2;
+        ctx.moveTo(gx + Math.cos(sa) * rHub, gy + Math.sin(sa) * rHub);
+        ctx.lineTo(gx + Math.cos(sa) * rInner, gy + Math.sin(sa) * rInner);
+      }
+      ctx.stroke();
+    }
+
+    // Vertical smokestack pipes
+    for (let i = 0; i < 5; i++) {
+      const span = w + 80;
+      const px = Math.round(
+        (((hash01(i * 6.1) * span - camX * (0.08 + (i % 2) * 0.05)) % span) + span) % span - 40
+      );
+      const pw = 8 + (i % 3) * 4;
+      const ph = Math.round(h * (0.18 + hash01(i * 3.7) * 0.22));
+      const py = horizonY - ph;
+      ctx.fillStyle = "rgba(18, 11, 5, 0.7)";
+      ctx.fillRect(px, py, pw, ph + 8);
+      ctx.fillStyle = hexToRgba(chapter.accent, 0.08);
+      ctx.fillRect(px, py, 1, ph + 8);
+      ctx.fillRect(px + pw - 1, py, 1, ph + 8);
+      ctx.fillStyle = hexToRgba(chapter.accent, 0.06);
+      for (let by = py + 6; by < horizonY; by += 12) {
+        ctx.fillRect(px, by, pw, 1);
+      }
+      ctx.fillStyle = hexToRgba(chapter.accent, 0.12);
+      ctx.fillRect(px - 1, py - 2, pw + 2, 2);
+    }
+
+    // Molten furnace vents pulsing along the bottom horizon
+    const ventY = Math.round(h * 0.9);
+    ctx.fillStyle = "rgba(20, 10, 4, 0.8)";
+    ctx.fillRect(0, ventY, w, h - ventY);
+    for (let i = 0; i < 8; i++) {
+      const vx = Math.round((((i * w) / 8 + w / 16 - camX * 0.06) % w + w) % w);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.2 + i * 1.7);
+      const vw = 22 + (i % 3) * 8;
+      const half = Math.round(vw / 2);
+      ctx.fillStyle = `rgba(255, 120, 20, ${(0.05 + pulse * 0.05).toFixed(2)})`;
+      ctx.fillRect(vx - half - 8, ventY - 14, vw + 16, 14);
+      ctx.fillStyle = `rgba(255, 160, 40, ${(0.09 + pulse * 0.08).toFixed(2)})`;
+      ctx.fillRect(vx - half - 3, ventY - 8, vw + 6, 8);
+      ctx.fillStyle = `rgba(255, 210, 90, ${(0.14 + pulse * 0.12).toFixed(2)})`;
+      ctx.fillRect(vx - half, ventY - 3, vw, 3);
+      ctx.fillStyle = "rgba(12, 6, 2, 0.85)";
+      for (let b = 0; b < vw; b += 4) {
+        ctx.fillRect(vx - half + b, ventY - 3, 1, 3);
+      }
+    }
+
+    // Drifting upward orange ember sparks (batched paths)
+    const emberSpan = h + 24;
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.fillStyle = pass === 0 ? "rgba(255, 130, 30, 0.14)" : "rgba(255, 200, 90, 0.18)";
+      ctx.beginPath();
+      for (let i = 0; i < 26; i++) {
+        if (pass === 1 && i % 3 !== 0) continue;
+        const speed = 10 + hash01(i * 7.7) * 30;
+        const ex = Math.round(
+          (((hash01(i * 3.1) * w - camX * 0.1) % w) + w) % w + Math.sin(time * 0.8 + i) * 6
+        );
+        const ey = Math.round(ventY - ((time * speed + hash01(i * 2.9) * emberSpan) % emberSpan));
+        const size = i % 5 === 0 ? 2 : 1;
+        ctx.rect(ex, ey, size, size);
+      }
+      ctx.fill();
+    }
+  }
+
+  /** Ch4 Pulse Spire: BPM equalizer spires, elliptical laser rings, glass tower fins. */
+  private drawPulseBiome(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    chapter: ChapterDef,
+    time: number,
+    camX: number,
+    camY: number
+  ): void {
+    const beat = time * (chapter.bpm / 60);
+    const kick = Math.pow(1 - (beat % 1), 2);
+
+    // Expanding / rising elliptical laser rings
+    const ringCx = Math.round(w * 0.5 - camX * 0.05);
+    const ringCy = Math.round(h * 0.6 - camY * 0.04);
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      const p = (beat * 0.32 + i / 5) % 1;
+      const rx = 26 + p * 210;
+      const cy = Math.round(ringCy - p * 30);
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.14 * (1 - p));
+      ctx.beginPath();
+      ctx.ellipse(ringCx, cy, rx, rx * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Sleek dark glass tower fins
+    for (let i = 0; i < 5; i++) {
+      const span = w + 100;
+      const fx = Math.round(
+        (((i * (w / 5) + w * 0.04 - camX * 0.07) % span) + span) % span - 50
+      );
+      const fh = Math.round(h * (0.3 + hash01(i * 5.3) * 0.34));
+      const fw = 12 + i * 4;
+      const fy = h - fh;
+      ctx.fillStyle = "rgba(4, 22, 19, 0.7)";
+      ctx.beginPath();
+      ctx.moveTo(fx, h);
+      ctx.lineTo(fx + Math.round(fw * 0.4), fy);
+      ctx.lineTo(fx + fw, fy + 10);
+      ctx.lineTo(fx + fw, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.1);
+      ctx.stroke();
+      ctx.fillStyle = hexToRgba("#a7f3d0", 0.06);
+      ctx.fillRect(fx + Math.round(fw * 0.4), fy + 2, 1, fh - 4);
+    }
+
+    // Giant emerald equalizer spires pulsing to the chapter BPM
+    const bars = 16;
+    const bw = w / bars;
+    const scroll = (camX * 0.1) % bw;
+    for (let i = 0; i <= bars; i++) {
+      const phase = beat * Math.PI * 2 + i * 0.85;
+      const lvl = 0.5 + 0.32 * Math.sin(phase) + 0.18 * Math.sin(phase * 0.5 + i * 1.3);
+      const bh = Math.round(h * (0.08 + Math.max(0, lvl) * 0.3) + kick * (i % 4 === 0 ? 8 : 3));
+      const x = Math.round(i * bw - scroll);
+      const barW = Math.max(3, Math.round(bw * 0.55));
+      const top = h - bh;
+      ctx.fillStyle = "rgba(3, 24, 20, 0.72)";
+      ctx.fillRect(x, top, barW, bh);
+      ctx.fillStyle = hexToRgba(chapter.accent, 0.14 + kick * 0.08);
+      ctx.fillRect(x, top, barW, 2);
+      ctx.fillStyle = hexToRgba(chapter.accent, 0.07);
+      for (let sy = top + 6; sy < h; sy += 10) {
+        ctx.fillRect(x + 1, sy, barW - 2, 1);
+      }
+    }
+  }
+
+  /** Ch5 Kernel Panic: sky fault lines, sweeping beacons, obsidian pillars, error shards. */
+  private drawKernelBiome(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    chapter: ChapterDef,
+    time: number,
+    camX: number,
+    camY: number
+  ): void {
+    // Shattered crimson sky fault lines
+    ctx.lineWidth = 1;
+    for (let f = 0; f < 5; f++) {
+      const startX = Math.round((((hash01(f * 4.3) * w - camX * 0.03) % w) + w) % w);
+      const startY = Math.round(h * (0.06 + hash01(f * 2.7) * 0.35));
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.1 + (f % 2) * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      let px = startX;
+      let py = startY;
+      for (let s = 1; s <= 7; s++) {
+        px += Math.round(10 + hash01(f * 9.1 + s) * 22);
+        py += Math.round((hash01(f * 3.3 + s * 1.7) - 0.42) * 18);
+        ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Two slow sweeping diagonal warning beacon cones (top & bottom corners)
+    const beamLen = Math.max(w, h) * 1.25;
+    for (let b = 0; b < 2; b++) {
+      const originX = b === 0 ? 0 : w;
+      const originY = b === 0 ? 0 : h;
+      const sweep = Math.sin(time * 0.32 + b * Math.PI);
+      const angle = (b === 0 ? Math.PI * 0.25 : Math.PI * 1.25) + sweep * 0.22;
+      for (let k = 3; k >= 1; k--) {
+        const spread = 0.035 * k;
+        ctx.fillStyle = hexToRgba(chapter.accent, 0.012 + 0.018 / k);
+        ctx.beginPath();
+        ctx.moveTo(originX, originY);
+        ctx.lineTo(
+          originX + Math.cos(angle - spread) * beamLen,
+          originY + Math.sin(angle - spread) * beamLen
+        );
+        ctx.lineTo(
+          originX + Math.cos(angle + spread) * beamLen,
+          originY + Math.sin(angle + spread) * beamLen
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Jagged abyssal obsidian pillars
+    const pillarBase = Math.round(h * 0.9 + camY * 0.02);
+    for (let i = 0; i < 8; i++) {
+      const span = w + 80;
+      const x = Math.round(
+        (((i * (w / 7) - camX * (0.05 + (i % 3) * 0.03)) % span) + span) % span - 40
+      );
+      const pw = 18 + (i % 3) * 10;
+      const ph = Math.round(h * (0.14 + hash01(i * 6.4) * 0.3));
+      const apexJag = Math.round((hash01(i * 2.2) - 0.5) * 14);
+      ctx.fillStyle = "rgba(10, 4, 7, 0.8)";
+      ctx.beginPath();
+      ctx.moveTo(x, pillarBase);
+      ctx.lineTo(x + Math.round(pw * 0.2), pillarBase - Math.round(ph * 0.55));
+      ctx.lineTo(x + Math.round(pw * 0.45) + apexJag, pillarBase - ph);
+      ctx.lineTo(x + Math.round(pw * 0.7), pillarBase - Math.round(ph * 0.4));
+      ctx.lineTo(x + pw, pillarBase);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(chapter.accent, 0.1);
+      ctx.stroke();
+    }
+
+    // Drifting crimson/gold geometric error shards
+    for (let i = 0; i < 9; i++) {
+      const span = w + 40;
+      const dir = i % 2 === 0 ? 1 : -1;
+      const x = Math.round(
+        (((hash01(i * 7.3) * span + time * (3 + (i % 4)) * dir - camX * 0.12) % span) + span) %
+          span -
+          20
+      );
+      const y = Math.round(
+        (((hash01(i * 3.9) * h - time * (2 + (i % 3)) - camY * 0.08) % h) + h) % h
+      );
+      const s = 2 + (i % 3) * 2;
+      const rot = time * 0.5 * dir + i;
+      const c = Math.cos(rot);
+      const sn = Math.sin(rot);
+      ctx.fillStyle =
+        i % 3 === 0 ? hexToRgba("#ffb800", 0.1) : hexToRgba(chapter.accent, 0.11);
+      ctx.beginPath();
+      ctx.moveTo(x + c * s, y + sn * s);
+      ctx.lineTo(x + Math.cos(rot + 2.2) * s, y + Math.sin(rot + 2.2) * s);
+      ctx.lineTo(x + Math.cos(rot + 4.1) * s, y + Math.sin(rot + 4.1) * s);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 

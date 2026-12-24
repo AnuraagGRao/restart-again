@@ -15,6 +15,7 @@ import {
 } from "./engine/Storage.ts";
 import {
   BannerState,
+  BossDef,
   CHAPTERS,
   DeathEcho,
   GameMode,
@@ -24,6 +25,16 @@ import {
   QuipToast,
   RoomData,
 } from "./engine/Types.ts";
+import { CHARACTERS, getUnlockedIds } from "./engine/Characters.ts";
+import {
+  BossState,
+  buildBossArenaRoom,
+  createBossState,
+  getBossAfterRoom,
+  PipFollower,
+  updateBoss,
+  updatePipFollowers,
+} from "./engine/Bosses.ts";
 import { CHAPTER_CLEAR_QUIPS, SARCASTIC_QUIPS } from "./engine/quips.ts";
 import { OverlayManager } from "./ui/Overlays.ts";
 
@@ -55,6 +66,14 @@ function initGame(): void {
   let globalTime = 0;
   let totalTimeSaveAccum = 0;
   let lastTime = performance.now();
+  let activeBoss: BossState | null = null;
+  let pendingPostBossRoomId: number | null = null;
+  let pipFollowers: PipFollower[] = [];
+
+  // Dev-only unlock-all override via URL (?dev=1)
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dev") === "1") {
+    save.settings.unlockAllLevels = true;
+  }
 
   // Gamepad edge tracking
   let prevGpLeft = false;
@@ -90,6 +109,8 @@ function initGame(): void {
     parryCooldown: 0,
     parryIframes: 0,
     parryFlashTimer: 0,
+    parryChain: 0,
+    parryChainTimer: 0,
     freezeTimer: 0,
     isDead: false,
     respawnTimer: 0,
@@ -104,7 +125,22 @@ function initGame(): void {
     Sound.setSfxVolume(s.sfxVolume);
     Sound.setMuted(s.muted);
     physics.shakeEnabled = s.screenShake;
+    const equipped = CHARACTERS.find((c) => c.id === save.selectedCharacterId) ?? CHARACTERS[0];
+    physics.trailColor = equipped.trailColor;
     container.classList.toggle("crt-off", !s.crtScanlines);
+  }
+
+  let prevUnlockedChars = getUnlockedIds(save);
+  function checkCharacterUnlocks(): void {
+    const nowUnlocked = getUnlockedIds(save);
+    for (const c of CHARACTERS) {
+      if (nowUnlocked.has(c.id) && !prevUnlockedChars.has(c.id)) {
+        showBanner("UNLOCKED!", `${c.name} — check Characters`, 2.3, c.accent);
+        Sound.playCheckpoint();
+        break;
+      }
+    }
+    prevUnlockedChars = nowUnlocked;
   }
 
   function pickQuip(cause?: string): string {
@@ -129,7 +165,91 @@ function initGame(): void {
     quip = { text, ttl, maxTtl: ttl };
   }
 
+  function startBossArena(boss: BossDef): void {
+    activeBoss = createBossState(boss);
+    pendingPostBossRoomId = boss.afterRoom;
+    currentRoom = buildBossArenaRoom(boss);
+    currentChapter = getChapterForRoom(boss.afterRoom);
+    roomTime = 0;
+    deathEchoes = [];
+    ghostRecording = [];
+    Particles.particles = [];
+    Particles.ghostTrails = [];
+    player.checkpointSpawn = { ...currentRoom.spawn };
+    player.x = currentRoom.spawn.x;
+    player.y = currentRoom.spawn.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.hasDash = true;
+    player.isDashing = false;
+    player.isDead = false;
+    player.parryTimer = 0;
+    player.parryCooldown = 0;
+    player.parryIframes = 0;
+    player.parryFlashTimer = 0;
+    player.parryChain = 0;
+    player.parryChainTimer = 0;
+    Input.clearAll();
+    Music.setChapter(boss.chapter);
+    Music.setTension(boss.isMini ? 4 : 8);
+    Music.setPaused(false);
+    document.documentElement.style.setProperty("--accent", boss.accent);
+    showBanner(
+      `${boss.isMini ? "MINI-BOSS" : "BOSS"} · ${boss.name.toUpperCase()}`,
+      boss.subtitle,
+      2.3,
+      boss.accent
+    );
+  }
+
+  function finishBossArena(skipped = false): void {
+    const finished = activeBoss;
+    const clearedId = pendingPostBossRoomId ?? currentRoom.id;
+    const clearedChapter = getChapterForRoom(clearedId);
+    activeBoss = null;
+    pendingPostBossRoomId = null;
+
+    if (finished && !skipped) {
+      if (!save.defeatedBosses.includes(finished.def.id)) {
+        save.defeatedBosses.push(finished.def.id);
+      }
+      if (!save.rescuedPips.includes(finished.def.pipId)) {
+        save.rescuedPips.push(finished.def.pipId);
+      }
+      persistSave(save);
+      checkCharacterUnlocks();
+    }
+
+    if (clearedId >= ROOMS.length) {
+      mode = "victory";
+      Sound.playVictory();
+      Music.setPaused(true);
+      overlays.showVictory(save);
+      return;
+    }
+
+    if (clearedId % 10 === 0) {
+      const nextChapter = CHAPTERS[clearedChapter.id] ?? null;
+      mode = "chapter_clear";
+      Sound.playChapterClear();
+      Music.setPaused(true);
+      overlays.showChapterClear(
+        clearedChapter,
+        nextChapter,
+        chapterDeaths,
+        chapterTime,
+        CHAPTER_CLEAR_QUIPS[clearedChapter.id] ?? "Chapter cleared!"
+      );
+      return;
+    }
+
+    loadRoom(clearedId + 1, true, false);
+  }
+
   function loadRoom(roomId: number, announce = true, resetChapterStats = false): void {
+    activeBoss = null;
+    pendingPostBossRoomId = null;
     const clampedId = Math.max(1, Math.min(ROOMS.length, roomId));
     const prevChapterId = currentChapter.id;
     currentRoomId = clampedId;
@@ -166,6 +286,8 @@ function initGame(): void {
     player.parryCooldown = 0;
     player.parryIframes = 0;
     player.parryFlashTimer = 0;
+    player.parryChain = 0;
+    player.parryChainTimer = 0;
     player.freezeTimer = 0;
     Input.clearAll();
 
@@ -232,7 +354,7 @@ function initGame(): void {
     mode = "paused";
     Input.clearAll();
     Music.setPaused(true);
-    overlays.showPause(currentRoom, player.roomDeaths, roomTime, save.settings);
+    overlays.showPause(currentRoom, player.roomDeaths, roomTime, save.settings, Boolean(activeBoss));
   }
 
   function resumePlaying(): void {
@@ -265,12 +387,21 @@ function initGame(): void {
     const clearDeaths = player.roomDeaths;
     const prevBestTime = save.records[clearedId]?.bestTime ?? null;
 
+    // Record progress & unlock next room immediately
     recordLevelClear(save, clearedId, clearTime, clearDeaths, currentRoom.parTime);
     if (ghostRecording.length > 0 && (prevBestTime === null || clearTime <= prevBestTime)) {
       saveBestGhost(save, clearedId, ghostRecording);
     }
     chapterTime += clearTime;
     chapterDeaths += clearDeaths;
+    checkCharacterUnlocks();
+
+    // Teleport into Mini-Boss (after Lv 5/15/25/35/45) or Chapter Boss (after Lv 10/20/30/40/50)!
+    const boss = getBossAfterRoom(clearedId);
+    if (boss) {
+      startBossArena(boss);
+      return;
+    }
 
     // Campaign Victory (cleared Room 50)!
     if (clearedId >= ROOMS.length) {
@@ -320,6 +451,24 @@ function initGame(): void {
       Sound.unlock();
       openSettings(mode === "paused" ? "paused" : "menu");
     },
+    onOpenLocker: () => {
+      Sound.unlock();
+      const prevMode = mode;
+      mode = "settings";
+      overlays.showCharacterLocker(save, () => {
+        if (prevMode === "paused") {
+          mode = "paused";
+          overlays.showPause(currentRoom, player.roomDeaths, roomTime, save.settings, Boolean(activeBoss));
+        } else {
+          enterMenu();
+        }
+      });
+    },
+    onSelectCharacter: (charId) => {
+      save.selectedCharacterId = charId;
+      applySettings(save.settings);
+      persistSave(save);
+    },
     onSelectLevel: (roomId) => {
       Sound.unlock();
       startPlaying(roomId, true);
@@ -329,10 +478,17 @@ function initGame(): void {
       Sound.unlock();
       mode = "playing";
       overlays.hide();
-      loadRoom(currentRoom.id, false, false);
+      if (activeBoss) startBossArena(activeBoss.def);
+      else loadRoom(currentRoom.id, false, false);
     },
     onSkipLevel: () => {
       Sound.unlock();
+      if (activeBoss) {
+        mode = "playing";
+        overlays.hide();
+        finishBossArena(true);
+        return;
+      }
       const nextId = Math.min(ROOMS.length, currentRoom.id + 1);
       save.unlockedUpTo = Math.max(save.unlockedUpTo, nextId);
       persistSave(save);
@@ -604,9 +760,11 @@ function initGame(): void {
             showQuip(pickQuip(cause), 1.9);
           }
         },
-        onParry: () => {
+        onParry: (_x, _y, _cause, chain) => {
+          save.totalParries = (save.totalParries ?? 0) + 1;
           triggerHaptic("parry", true);
-          showQuip("PARRY! Dash reset.", 1.0);
+          showQuip(chain >= 2 ? `PARRY x${chain}!` : "PARRY! Dash reset.", 1.05);
+          checkCharacterUnlocks();
         },
         onSpring: () => {
           triggerHaptic("spring", true);
@@ -628,8 +786,71 @@ function initGame(): void {
         },
       });
 
+      // Boss arena simulation (Easy Air Focus automatically slows projectiles via dt!)
+      if (activeBoss) {
+        updateBoss(activeBoss, player, dt, {
+          onBossHit: () => {
+            physics.screenShake = Math.max(physics.screenShake, 8.0);
+            Sound.playBossHit();
+            triggerHaptic("parry", true);
+          },
+          onBossRoar: () => {
+            physics.screenShake = Math.max(physics.screenShake, 6.0);
+            Sound.playBossRoar();
+          },
+          onProjectileParried: (px, py) => {
+            save.totalParries = (save.totalParries ?? 0) + 1;
+            physics.screenShake = Math.max(physics.screenShake, 7.0);
+            Sound.playParry(player.parryChain);
+            Particles.emitCrystalBurst(px, py);
+            triggerHaptic("parry", true);
+            showQuip(player.parryChain >= 2 ? `DEFLECT x${player.parryChain}!` : "DEFLECT!", 0.9);
+            checkCharacterUnlocks();
+          },
+          onPlayerHurt: () => {
+            physics.killPlayer(player, currentRoom, "boss", {
+              onDeath: () => {
+                save.totalDeaths += 1;
+                triggerHaptic("death", true);
+                if (activeBoss) startBossArena(activeBoss.def);
+              },
+            });
+          },
+          onBossDefeated: () => {
+            physics.screenShake = Math.max(physics.screenShake, 12.0);
+            Sound.playBossHit();
+            Sound.playChapterClear();
+            if (activeBoss) {
+              Particles.emitDeathShatter(activeBoss.x + activeBoss.w / 2, activeBoss.y + activeBoss.h / 2);
+              showBanner("BOSS DEFEATED!", activeBoss.def.defeatQuip, 2.2, activeBoss.def.accent);
+            }
+          },
+          onPipRescued: () => {
+            Sound.playPipRescue();
+            if (activeBoss) {
+              Particles.emitCrystalBurst(activeBoss.cageX + 9, activeBoss.cageY + 10);
+              showQuip(`${activeBoss.def.pipName} rescued!`, 1.8);
+            }
+          },
+        });
+        if (activeBoss?.completeReady) {
+          finishBossArena(false);
+        }
+      }
+
+      // Cute bouncing rescued Pip parade following behind the player!
+      updatePipFollowers(
+        pipFollowers,
+        save.rescuedPips,
+        player.x,
+        player.y,
+        player.facing,
+        rawDt,
+        globalTime
+      );
+
       // Record Speedrun Ghost samples (~20Hz)
-      if (!player.isDead) {
+      if (!player.isDead && !activeBoss) {
         ghostSampleTimer += dt;
         if (ghostSampleTimer >= 0.05 && ghostRecording.length < 500) {
           ghostSampleTimer = 0;
@@ -658,8 +879,8 @@ function initGame(): void {
       // Update death echo ages
       for (const e of deathEchoes) e.age += rawDt;
 
-      // Check REAL exit portal collision
-      if (!player.isDead) {
+      // Check REAL exit portal collision (skip during boss fights)
+      if (!player.isDead && !activeBoss) {
         const pRect = { x: player.x, y: player.y, w: player.w, h: player.h };
         for (const portal of currentRoom.portals) {
           if (portal.fake) continue;
@@ -687,7 +908,10 @@ function initGame(): void {
         quip,
         deathEchoes,
         ghostFrame,
-        airFocusActive
+        airFocusActive,
+        save.selectedCharacterId,
+        activeBoss,
+        pipFollowers
       );
     } else if (mode === "menu" || mode === "level_select" || mode === "settings" || mode === "victory") {
       renderer.renderMenuBackdrop(globalTime, currentChapter.id);
@@ -703,7 +927,12 @@ function initGame(): void {
         save.records[currentRoom.id],
         null,
         null,
-        deathEchoes
+        deathEchoes,
+        null,
+        false,
+        save.selectedCharacterId,
+        activeBoss,
+        pipFollowers
       );
     }
 

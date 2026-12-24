@@ -310,12 +310,13 @@ class SoundEngine {
     osc.stop(now + 0.1);
   }
 
-  /** Crisp metallic Tai-Chi parry / deflect clang */
-  playParry(): void {
+  /** Crisp metallic Tai-Chi parry / deflect clang (pitches up on chains!) */
+  playParry(chain = 1): void {
     const out = this.getSfxCtx();
     if (!out) return;
     const { ctx, bus } = out;
     const now = ctx.currentTime;
+    const pitchMult = Math.pow(1.12, Math.max(0, Math.min(5, chain - 1)));
 
     // Bright dual metallic partials (clang!)
     const freqs = [1046.5, 1567.98, 2489.02];
@@ -323,8 +324,9 @@ class SoundEngine {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = idx === 0 ? "triangle" : "sine";
-      osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.94, now + 0.24);
+      const targetF = f * pitchMult;
+      osc.frequency.setValueAtTime(targetF, now);
+      osc.frequency.exponentialRampToValueAtTime(targetF * 0.94, now + 0.24);
       g.gain.setValueAtTime(idx === 0 ? 0.34 : 0.18, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
       osc.connect(g);
@@ -332,6 +334,20 @@ class SoundEngine {
       osc.start(now);
       osc.stop(now + 0.28);
     });
+
+    // Crisp harmonic chime sparkle for x2+ chains
+    if (chain >= 2) {
+      const chime = ctx.createOscillator();
+      const cg = ctx.createGain();
+      chime.type = "sine";
+      chime.frequency.setValueAtTime(1318.51 * pitchMult, now + 0.03);
+      cg.gain.setValueAtTime(0.18, now + 0.03);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      chime.connect(cg);
+      cg.connect(bus);
+      chime.start(now + 0.03);
+      chime.stop(now + 0.34);
+    }
 
     // Crisp transient spark
     const noise = ctx.createBufferSource();
@@ -717,6 +733,65 @@ class SoundEngine {
     gain.connect(bus);
     osc.start(now);
     osc.stop(now + 0.035);
+  }
+
+  /** Heavy boss stomp / reflected orb impact */
+  playBossHit(): void {
+    const out = this.getSfxCtx();
+    if (!out) return;
+    const { ctx, bus } = out;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    gain.gain.setValueAtTime(0.36, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  /** Boss phase transition / telegraph roar */
+  playBossRoar(): void {
+    const out = this.getSfxCtx();
+    if (!out) return;
+    const { ctx, bus } = out;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.linearRampToValueAtTime(92, now + 0.25);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.29);
+  }
+
+  /** Joyful sparkling chime when a cute Pip mate is rescued! */
+  playPipRescue(): void {
+    const out = this.getSfxCtx();
+    if (!out) return;
+    const { ctx, bus } = out;
+    const now = ctx.currentTime;
+    [659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + idx * 0.055;
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
   }
 
   /** Celebratory 6-note chord fanfare for chapter clear */

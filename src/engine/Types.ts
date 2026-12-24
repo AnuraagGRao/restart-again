@@ -340,10 +340,50 @@ export interface GameSettings {
   practiceSlowMo: boolean; // 0.72x constant assist toggle
 }
 
+export type CharacterCategory = "starter" | "chapter" | "nod" | "style";
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  tagline: string;
+  category: CharacterCategory;
+  accent: string;
+  secondary: string;
+  hairColor: string;
+  skinColor: string;
+  trailColor: string;
+  unlockLabel: string;
+  /** Short hint shown in locker progress pill */
+  unlockHint: string;
+}
+
+export interface BossDef {
+  id: string;
+  chapter: number; // 1..5
+  afterRoom: number; // 5, 10, 15, 20, 25, 30, 35, 40, 45, 50
+  isMini: boolean;
+  name: string;
+  subtitle: string;
+  maxHp: number;
+  pipId: string;
+  pipName: string;
+  pipColor: string;
+  accent: string;
+  bgTop: string;
+  bgBottom: string;
+  /** "stomp_parry" | "reflect" | "charge_parry" | "rhythm_parry" | "finale" */
+  style: "stomp_parry" | "reflect" | "charge_parry" | "rhythm_parry" | "finale";
+  defeatQuip: string;
+}
+
 export interface SaveData {
   unlockedUpTo: number; // highest unlocked room id (1..50)
   totalDeaths: number;
   totalTime: number;
+  totalParries: number;
+  selectedCharacterId: string;
+  defeatedBosses: string[];
+  rescuedPips: string[];
   records: Record<number, LevelRecord>;
   ghosts: Record<number, GhostFrame[]>;
   settings: GameSettings;

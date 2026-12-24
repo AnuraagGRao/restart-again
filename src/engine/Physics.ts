@@ -33,6 +33,8 @@ export interface PlayerState {
   parryCooldown: number;
   parryIframes: number;
   parryFlashTimer: number;
+  parryChain: number;
+  parryChainTimer: number;
 
   // Hit-Stop / Freeze-frame
   freezeTimer: number;
@@ -52,7 +54,7 @@ export interface TrapCallbacks {
   onDeath?: (x: number, y: number, cause: string) => void;
   onCheckpoint?: (x: number, y: number) => void;
   onFakePortal?: (flee: boolean) => void;
-  onParry?: (x: number, y: number, cause: string) => void;
+  onParry?: (x: number, y: number, cause: string, chain: number) => void;
   onSpring?: () => void;
   onCrusherSlam?: () => void;
   onDash?: () => void;
@@ -80,6 +82,7 @@ export class PhysicsEngine {
 
   public screenShake = 0;
   public shakeEnabled = true;
+  public trailColor = "#00f0ff";
 
   private addShake(amount: number): void {
     if (!this.shakeEnabled) return;
@@ -133,6 +136,10 @@ export class PhysicsEngine {
     if (player.parryCooldown > 0) player.parryCooldown = Math.max(0, player.parryCooldown - dt);
     if (player.parryIframes > 0) player.parryIframes = Math.max(0, player.parryIframes - dt);
     if (player.parryFlashTimer > 0) player.parryFlashTimer = Math.max(0, player.parryFlashTimer - dt);
+    if (player.parryChainTimer > 0) {
+      player.parryChainTimer = Math.max(0, player.parryChainTimer - dt);
+      if (player.parryChainTimer === 0) player.parryChain = 0;
+    }
 
     // Trigger Trap Parry / Deflect stance
     if (Input.parryJustPressed && player.parryCooldown <= 0) {
@@ -162,7 +169,7 @@ export class PhysicsEngine {
       player.dashTimer -= dt;
       player.vx = player.dashDir.x * PhysicsEngine.DASH_SPEED;
       player.vy = player.dashDir.y * PhysicsEngine.DASH_SPEED;
-      Particles.emitGhost(player.x, player.y, player.w, player.h, "#00f0ff", player.facing);
+      Particles.emitGhost(player.x, player.y, player.w, player.h, this.trailColor, player.facing);
 
       if (player.dashTimer <= 0) {
         player.isDashing = false;
@@ -359,6 +366,8 @@ export class PhysicsEngine {
             player.vy = 0;
             player.isGrounded = true;
             player.hasDash = true;
+            player.parryChain = 0;
+            player.parryChainTimer = 0;
             if (!wasGrounded) {
               Particles.emitDust(player.x + player.w / 2, player.y + player.h);
             }
@@ -381,6 +390,8 @@ export class PhysicsEngine {
           player.vy = 0;
           player.isGrounded = true;
           player.hasDash = true;
+          player.parryChain = 0;
+          player.parryChainTimer = 0;
           if (!wasGrounded) {
             Particles.emitDust(player.x + player.w / 2, player.y + player.h);
           }
@@ -493,19 +504,27 @@ export class PhysicsEngine {
     if (player.parryIframes > 0) return true;
     if (player.parryTimer <= 0) return false;
 
+    player.parryChain = Math.min(9, (player.parryChainTimer > 0 ? player.parryChain : 0) + 1);
+    player.parryChainTimer = 2.6;
+    const chainBonus = Math.min(3, player.parryChain - 1);
+
     player.parryTimer = 0;
     player.parryCooldown = 0.12;
     player.parryIframes = 0.24;
     player.parryFlashTimer = 0.28;
-    player.freezeTimer = 0.08;
+    player.freezeTimer = 0.08 + chainBonus * 0.01;
     player.isDashing = false;
     player.hasDash = true;
     player.isGrounded = false;
-    player.vy = PhysicsEngine.PARRY_BOUNCE_Y;
-    this.addShake(8.0);
-    Sound.playParry();
+    player.vy = PhysicsEngine.PARRY_BOUNCE_Y - chainBonus * 18;
+    if (chainBonus > 0 && Input.moveX !== 0) {
+      player.vx = Input.moveX * (PhysicsEngine.RUN_SPEED + chainBonus * 14);
+      player.facing = Input.moveX;
+    }
+    this.addShake(8.0 + chainBonus * 1.6);
+    Sound.playParry(player.parryChain);
     Particles.emitCrystalBurst(player.x + player.w / 2, player.y + player.h / 2);
-    cbs?.onParry?.(player.x + player.w / 2, player.y + player.h / 2, cause);
+    cbs?.onParry?.(player.x + player.w / 2, player.y + player.h / 2, cause, player.parryChain);
     return true;
   }
 
@@ -783,6 +802,8 @@ export class PhysicsEngine {
     player.parryCooldown = 0;
     player.parryIframes = 0;
     player.parryFlashTimer = 0;
+    player.parryChain = 0;
+    player.parryChainTimer = 0;
     Sound.playRespawn();
     Particles.emitDust(player.x + player.w / 2, player.y + player.h);
 

@@ -1,3 +1,4 @@
+import { DEFAULT_CHARACTER_ID, getCharacterById } from "./Characters.ts";
 import { GameSettings, GhostFrame, LevelRecord, SaveData } from "./Types.ts";
 
 const SAVE_KEY = "restart_again_save_v2";
@@ -24,6 +25,10 @@ function createDefaultSave(): SaveData {
     unlockedUpTo: 1,
     totalDeaths: 0,
     totalTime: 0,
+    totalParries: 0,
+    selectedCharacterId: DEFAULT_CHARACTER_ID,
+    defeatedBosses: [],
+    rescuedPips: [],
     records: {},
     ghosts: {},
     settings: { ...DEFAULT_SETTINGS },
@@ -140,6 +145,17 @@ export function loadSave(): SaveData {
       unlockedUpTo,
       totalDeaths: Math.floor(toNonNegativeNumber(data.totalDeaths, 0)),
       totalTime: toNonNegativeNumber(data.totalTime, 0),
+      totalParries: Math.floor(toNonNegativeNumber(data.totalParries, 0)),
+      selectedCharacterId:
+        typeof data.selectedCharacterId === "string"
+          ? getCharacterById(data.selectedCharacterId).id
+          : DEFAULT_CHARACTER_ID,
+      defeatedBosses: Array.isArray(data.defeatedBosses)
+        ? data.defeatedBosses.filter((x): x is string => typeof x === "string")
+        : [],
+      rescuedPips: Array.isArray(data.rescuedPips)
+        ? data.rescuedPips.filter((x): x is string => typeof x === "string")
+        : [],
       records: sanitizeRecords(data.records),
       ghosts: sanitizeGhosts(data.ghosts),
       settings: sanitizeSettings(data.settings),
@@ -200,6 +216,10 @@ export function resetProgress(save: SaveData): SaveData {
     unlockedUpTo: 1,
     totalDeaths: 0,
     totalTime: 0,
+    totalParries: 0,
+    selectedCharacterId: DEFAULT_CHARACTER_ID,
+    defeatedBosses: [],
+    rescuedPips: [],
     records: {},
     ghosts: {},
     settings: { ...save.settings },
