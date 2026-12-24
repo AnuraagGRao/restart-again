@@ -9,6 +9,7 @@ import type {
   PopSpike,
   Portal,
   RoomData,
+  RoomKind,
   SpringPad,
   TileType,
   ToggleSpike,
@@ -34,6 +35,10 @@ export const ROOM_ROWS = 17;
  */
 export interface RoomExtras {
   id: number;
+  /** Encounter kind; platforming rooms allow path-replay ghosts, boss arenas never do. */
+  kind?: RoomKind;
+  /** Explicit path-replay ghost opt-out (boss arenas set false). */
+  allowGhosts?: boolean;
   name: string;
   quip?: string;
   parTime?: number;
@@ -290,13 +295,16 @@ export function buildRoom(spec: RoomExtras): RoomData {
     tiles.push(row);
   }
 
-  const chapter = Math.floor((spec.id - 1) / 10) + 1;
-  const indexInChapter = ((spec.id - 1) % 10) + 1;
+  const chapter = Math.floor((spec.id - 1) / 5) + 1;
+  const indexInChapter = ((spec.id - 1) % 5) + 1;
+  const kind = spec.kind ?? "platforming";
 
   return {
     id: spec.id,
     chapter,
     indexInChapter,
+    kind,
+    allowGhosts: spec.allowGhosts ?? kind !== "boss",
     name: spec.name,
     quip: spec.quip,
     parTime: spec.parTime ?? 12 + chapter * 3,

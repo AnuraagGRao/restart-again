@@ -1,11 +1,18 @@
-import type { BossDef, RoomData, TileType } from "./Types.ts";
+import type { BossDef, DashCrystal, RoomData, TileType } from "./Types.ts";
 import { TILE_SIZE } from "./levelHelper.ts";
+import { BOSS_DEFS_GROUP1 } from "./bossDefs/group1.ts";
+import { BOSS_DEFS_GROUP2 } from "./bossDefs/group2.ts";
+import { BOSS_DEFS_GROUP3 } from "./bossDefs/group3.ts";
+import { BOSS_DEFS_GROUP4 } from "./bossDefs/group4.ts";
+import { BOSS_DEFS_GROUP5 } from "./bossDefs/group5.ts";
 
 /**
- * 10 unique, non-cyber Boss & Mini-Boss definitions (5 mini after Lv 5/15/25/35/45,
- * 5 main chapter bosses after Lv 10/20/30/40/50). Each guards a cute little Pip companion!
+ * 20 unique Boss & Mini-Boss definitions: a miniboss after every 5-room chapter
+ * (5, 15, ... 95) and a main chapter boss every 10th room (10, 20, ... 100).
+ * Every arena is kind:"boss" + allowGhosts:false.
  */
 export const BOSSES: BossDef[] = [
+  // Ch1-10 legacy campaign (50 rooms, 10 chapters of 5 rooms)
   // Ch1 — Moss Courtyard / Giant Armored Toad
   {
     id: "mini_toad",
@@ -26,7 +33,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     id: "boss_toad",
-    chapter: 1,
+    chapter: 2,
     afterRoom: 10,
     isMini: false,
     name: "The Iron Toad",
@@ -45,7 +52,7 @@ export const BOSSES: BossDef[] = [
   // Ch2 — Glass Sanctum / Floating Mirror Mask
   {
     id: "mini_mask",
-    chapter: 2,
+    chapter: 3,
     afterRoom: 15,
     isMini: true,
     name: "Shardling",
@@ -62,7 +69,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     id: "boss_mask",
-    chapter: 2,
+    chapter: 4,
     afterRoom: 20,
     isMini: false,
     name: "Hollow Mask",
@@ -81,7 +88,7 @@ export const BOSSES: BossDef[] = [
   // Ch3 — Molten Forge / Charging Lava Boar
   {
     id: "mini_boar",
-    chapter: 3,
+    chapter: 5,
     afterRoom: 25,
     isMini: true,
     name: "Ember Piglet",
@@ -98,7 +105,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     id: "boss_boar",
-    chapter: 3,
+    chapter: 6,
     afterRoom: 30,
     isMini: false,
     name: "Cinder Boar",
@@ -117,7 +124,7 @@ export const BOSSES: BossDef[] = [
   // Ch4 — Sky Belfry / Wind & Bell Maestro
   {
     id: "mini_bell",
-    chapter: 4,
+    chapter: 7,
     afterRoom: 35,
     isMini: true,
     name: "Chime Sprite",
@@ -134,7 +141,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     id: "boss_bell",
-    chapter: 4,
+    chapter: 8,
     afterRoom: 40,
     isMini: false,
     name: "Gale Dancer",
@@ -153,7 +160,7 @@ export const BOSSES: BossDef[] = [
   // Ch5 — Shattered Throne / Final Trickster King
   {
     id: "mini_jester",
-    chapter: 5,
+    chapter: 9,
     afterRoom: 45,
     isMini: true,
     name: "Pawn Jester",
@@ -170,7 +177,7 @@ export const BOSSES: BossDef[] = [
   },
   {
     id: "boss_king",
-    chapter: 5,
+    chapter: 10,
     afterRoom: 50,
     isMini: false,
     name: "King of Loops",
@@ -185,6 +192,11 @@ export const BOSSES: BossDef[] = [
     style: "finale",
     defeatQuip: "All 10 mates reunited! Absolute legend.",
   },
+  ...BOSS_DEFS_GROUP1,
+  ...BOSS_DEFS_GROUP2,
+  ...BOSS_DEFS_GROUP3,
+  ...BOSS_DEFS_GROUP4,
+  ...BOSS_DEFS_GROUP5,
 ];
 
 export function getBossAfterRoom(roomId: number): BossDef | null {
@@ -258,6 +270,17 @@ export const PIP_COLORS: Record<string, { body: string; accent: string; name: st
   pip_cloud: { body: "#e0f2fe", accent: "#38bdf8", name: "Cloud" },
   pip_heart: { body: "#fb7185", accent: "#ffe4e6", name: "Heart" },
   pip_crown: { body: "#fde047", accent: "#ff4655", name: "Crown" },
+  // Expansion mates (Chapters 11-20)
+  pip_spark: { body: "#fde047", accent: "#fef9c3", name: "Spark" },
+  pip_glitch: { body: "#22d3ee", accent: "#cffafe", name: "Glitch" },
+  pip_razor: { body: "#fb7185", accent: "#ffe4e6", name: "Razor" },
+  pip_twin: { body: "#a78bfa", accent: "#ede9fe", name: "Twin" },
+  pip_void: { body: "#818cf8", accent: "#e0e7ff", name: "Void" },
+  pip_isle: { body: "#2dd4bf", accent: "#ccfbf1", name: "Isle" },
+  pip_kaizo: { body: "#f97316", accent: "#ffedd5", name: "Kaizo" },
+  pip_ceiling: { body: "#facc15", accent: "#fef9c3", name: "Ceiling" },
+  pip_gauntlet: { body: "#f43f5e", accent: "#ffe4e6", name: "Gauntlet" },
+  pip_again: { body: "#ffb800", accent: "#fff7cc", name: "Again" },
 };
 
 /** Build a clean 30×17 (480×270) arena RoomData matching the boss style. */
@@ -279,7 +302,8 @@ export function buildBossArenaRoom(boss: BossDef): RoomData {
     tiles[r][widthTiles - 1] = "solid";
   }
 
-  // Distinct platform layouts per boss arena (always easy to dodge & reach boss head!)
+  // Distinct platform layouts per boss style (all reachable with single jump/dash/wall-kick!)
+  const crystals: DashCrystal[] = [];
   if (boss.style === "reflect" || boss.style === "rhythm_parry") {
     for (let c = 4; c <= 8; c++) tiles[11][c] = "solid";
     for (let c = 21; c <= 25; c++) tiles[11][c] = "solid";
@@ -291,8 +315,57 @@ export function buildBossArenaRoom(boss: BossDef): RoomData {
     for (let c = 4; c <= 7; c++) tiles[12][c] = "solid";
     for (let c = 22; c <= 25; c++) tiles[12][c] = "solid";
     for (let c = 11; c <= 18; c++) tiles[9][c] = "solid";
+  } else if (boss.style === "weave") {
+    // Short-hop threading lanes: alternating low ledges + center stepping platform
+    for (let c = 5; c <= 9; c++) tiles[12][c] = "solid";
+    for (let c = 20; c <= 24; c++) tiles[12][c] = "solid";
+    for (let c = 12; c <= 17; c++) tiles[10][c] = "solid";
+    for (let c = 4; c <= 7; c++) tiles[6][c] = "solid";
+    for (let c = 22; c <= 25; c++) tiles[6][c] = "solid";
+  } else if (boss.style === "wall_shaft") {
+    // Twin-wall shaft: inner walls left/right with three kick gaps
+    for (let r = 2; r <= 12; r++) {
+      if (r === 5 || r === 9) continue;
+      tiles[r][4] = "solid";
+      tiles[r][25] = "solid";
+    }
+    for (let c = 6; c <= 9; c++) tiles[12][c] = "solid";
+    for (let c = 20; c <= 23; c++) tiles[12][c] = "solid";
+  } else if (boss.style === "crystal_dash") {
+    // Floating island arena + timed crystal chains
+    for (let c = 4; c <= 8; c++) tiles[12][c] = "solid";
+    for (let c = 21; c <= 25; c++) tiles[12][c] = "solid";
+    for (let c = 12; c <= 17; c++) tiles[10][c] = "solid";
+    for (const c of [10, 19]) {
+      for (const r of [8, 9]) {
+        const x = c * TILE_SIZE + 2;
+        const y = r * TILE_SIZE + 2;
+        crystals.push({ x, y, w: 12, h: 12, active: true, respawnTimer: 0 });
+      }
+    }
+  } else if (boss.style === "ceiling_wave") {
+    // Low-ceiling spike wave arena: long low ceiling + side escape ledges
+    for (let c = 1; c <= 28; c++) tiles[4][c] = "solid";
+    for (let c = 3; c <= 7; c++) tiles[12][c] = "solid";
+    for (let c = 22; c <= 26; c++) tiles[12][c] = "solid";
+    for (let c = 13; c <= 16; c++) tiles[11][c] = "solid";
+  } else if (boss.style === "medley") {
+    // Three-beat medley: platforms for weave -> wall shaft -> crystal bridge
+    for (let c = 4; c <= 7; c++) tiles[12][c] = "solid";
+    for (let c = 22; c <= 25; c++) tiles[12][c] = "solid";
+    for (let c = 11; c <= 18; c++) tiles[10][c] = "solid";
+    for (const c of [9, 20]) {
+      crystals.push({
+        x: c * TILE_SIZE + 2,
+        y: 9 * TILE_SIZE + 2,
+        w: 12,
+        h: 12,
+        active: true,
+        respawnTimer: 0,
+      });
+    }
   } else {
-    // Toad Courtyard — two cozy side ledges + center stepping room
+    // Toad Courtyard - two cozy side ledges + center stepping room
     for (let c = 4; c <= 7; c++) tiles[11][c] = "solid";
     for (let c = 22; c <= 25; c++) tiles[11][c] = "solid";
   }
@@ -300,7 +373,9 @@ export function buildBossArenaRoom(boss: BossDef): RoomData {
   return {
     id: boss.afterRoom,
     chapter: boss.chapter,
-    indexInChapter: boss.isMini ? 5 : 10,
+    indexInChapter: 5,
+    kind: "boss",
+    allowGhosts: false,
     name: boss.name,
     quip: boss.subtitle,
     parTime: boss.isMini ? 25 : 45,
@@ -308,7 +383,7 @@ export function buildBossArenaRoom(boss: BossDef): RoomData {
     heightTiles,
     tiles,
     spawn: { x: 4 * TILE_SIZE, y: 13 * TILE_SIZE },
-    crystals: [],
+    crystals,
     checkpoints: [],
     portals: [],
     popSpikes: [],
@@ -326,7 +401,12 @@ export function createBossState(def: BossDef): BossState {
   const w = def.isMini ? 24 : 36;
   const h = def.isMini ? 22 : 32;
   const floorY = 15 * TILE_SIZE;
-  const floats = def.style === "reflect" || def.style === "rhythm_parry";
+  const floats =
+    def.style === "reflect" ||
+    def.style === "rhythm_parry" ||
+    def.style === "wall_shaft" ||
+    def.style === "crystal_dash" ||
+    def.style === "medley";
   return {
     def,
     x: 21 * TILE_SIZE,
@@ -357,6 +437,7 @@ export function createBossState(def: BossDef): BossState {
 export interface BossUpdateEvents {
   onBossHit?: (hpLeft: number) => void;
   onBossDefeated?: () => void;
+  onBossPhaseChange?: (phase: 1 | 2) => void;
   onPipRescued?: () => void;
   onPlayerHurt?: () => void;
   onProjectileParried?: (x: number, y: number) => void;
@@ -400,7 +481,12 @@ export function updateBoss(
   const floorY = 15 * TILE_SIZE;
   const minX = TILE_SIZE + 4;
   const maxX = 29 * TILE_SIZE - boss.w - 4;
-  const floats = boss.def.style === "reflect" || boss.def.style === "rhythm_parry";
+  const floats =
+    boss.def.style === "reflect" ||
+    boss.def.style === "rhythm_parry" ||
+    boss.def.style === "wall_shaft" ||
+    boss.def.style === "crystal_dash" ||
+    boss.def.style === "medley";
   const speedScale = boss.phase === 2 ? 1.32 : 1.0;
 
   // Defeat celebration sequence -> break cage -> rescue cute Pip!
@@ -698,8 +784,27 @@ function launchBossAttack(
         });
       }
     }
+  } else if (style === "weave") {
+    spawnWeaveAttack(boss, speedScale);
+    boss.stateTimer = boss.phase === 2 ? 0.8 : 1.0;
+  } else if (style === "wall_shaft") {
+    spawnWallShaftAttack(boss, speedScale);
+    boss.stateTimer = boss.phase === 2 ? 0.86 : 1.02;
+  } else if (style === "crystal_dash") {
+    spawnCrystalDashAttack(boss, speedScale);
+    boss.stateTimer = boss.phase === 2 ? 0.88 : 1.05;
+  } else if (style === "ceiling_wave") {
+    spawnCeilingWaveAttack(boss, speedScale);
+    boss.stateTimer = boss.phase === 2 ? 0.84 : 1.02;
+  } else if (style === "medley") {
+    const beat = boss.attackPattern % 3;
+    if (beat === 0) spawnWeaveAttack(boss, speedScale);
+    else if (beat === 1) spawnWallShaftAttack(boss, speedScale);
+    else spawnCrystalDashAttack(boss, speedScale);
+    // Phase 2 compresses the medley cadence
+    boss.stateTimer = boss.phase === 2 ? 0.72 : 0.98;
   } else {
-    // Rhythm / Bell Maestro — musical ring volley (golden notes parry back!)
+    // Rhythm / Bell Maestro - musical ring volley (golden notes parry back!)
     const notes = boss.phase === 2 ? 3 : 2;
     for (let i = 0; i < notes; i++) {
       const spread = (i - (notes - 1) / 2) * 0.34;
@@ -717,6 +822,119 @@ function launchBossAttack(
       });
     }
     boss.stateTimer = 1.05;
+  }
+}
+
+function pushOrb(
+  boss: BossState,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  r: number,
+  color: string,
+  parryable: boolean,
+  kind: BossProjectile["kind"] = "orb"
+): void {
+  boss.projectiles.push({ x, y, vx, vy, r, color, parryable, reflected: false, kind, life: 0 });
+}
+
+/** Main Boss 60: alternating floor/ceiling spike bands + parryable lane tap (Phase 2 adds a mid-air crystal orb). */
+function spawnWeaveAttack(boss: BossState, speedScale: number): void {
+  const floorY = 15 * TILE_SIZE;
+  const fromCeiling = boss.attackPattern % 2 === 0;
+  const lanes = boss.phase === 2 ? [5, 8, 11] : [5, 10];
+  const spd = (boss.phase === 2 ? 115 : 92) * speedScale;
+  for (let i = 0; i < lanes.length; i++) {
+    const y = lanes[i] * TILE_SIZE;
+    const golden = i === 0;
+    pushOrb(
+      boss,
+      fromCeiling ? 40 + i * 20 : 440 - i * 20,
+      y,
+      fromCeiling ? spd : -spd,
+      0,
+      golden ? 7 : 6,
+      golden ? "#fde047" : "#38bdf8",
+      golden,
+      "orb"
+    );
+  }
+  // Phase 2: one mid-air crystal tap orb to re-arm dash in the safe lane
+  if (boss.phase === 2) {
+    pushOrb(boss, 240, floorY - 52, 0, 108, 6, "#22d3ee", true, "orb");
+  }
+}
+
+/** Main Boss 70: twin-wall sweeping spike strips (Phase 2 staggered double-wall swaps). */
+function spawnWallShaftAttack(boss: BossState, speedScale: number): void {
+  const spd = (boss.phase === 2 ? 150 : 118) * speedScale;
+  const rows = boss.phase === 2 ? [7, 10] : [8];
+  for (let i = 0; i < rows.length; i++) {
+    const y = rows[i] * TILE_SIZE;
+    const swap = (boss.attackPattern + i) % 2 === 0;
+    pushOrb(boss, swap ? 36 : 444, y, swap ? spd : -spd, 0, 6, "#a78bfa", i === 0, "orb");
+    if (boss.phase === 2) {
+      const delayY = y + 16;
+      pushOrb(boss, swap ? 444 : 36, delayY, swap ? -spd * 0.82 : spd * 0.82, 0, 5, "#fb7185", true, "orb");
+    }
+  }
+}
+
+/** Main Boss 80: floating island pulse/color orb volley + diagonal dash gates in Phase 2. */
+function spawnCrystalDashAttack(boss: BossState, speedScale: number): void {
+  const bCx = boss.x + boss.w / 2;
+  const bCy = boss.y + boss.h / 2;
+  const spd = (boss.phase === 2 ? 138 : 112) * speedScale;
+  const colors = ["#2dd4bf", "#fde047", "#6366f1"];
+  const count = boss.phase === 2 ? 4 : 3;
+  for (let i = 0; i < count; i++) {
+    const ang = (Math.PI * 2 * i) / count + boss.animTime * 0.3;
+    const golden = i === 1;
+    pushOrb(
+      boss,
+      bCx,
+      bCy,
+      Math.cos(ang) * spd,
+      Math.sin(ang) * spd,
+      golden ? 7 : 5,
+      golden ? "#fde047" : colors[i % colors.length],
+      golden,
+      "orb"
+    );
+  }
+  if (boss.phase === 2) {
+    // Diagonal dash-through spike gates from upper corners
+    for (const sx of [52, 428]) {
+      const dirX = sx < 240 ? 1 : -1;
+      pushOrb(boss, sx, 56, dirX * 126 * speedScale, 112 * speedScale, 5, "#2dd4bf", true, "orb");
+    }
+  }
+}
+
+/** Main Boss 90: low-ceiling spike waves with top-edge telegraph (Phase 2 wall-to-dash reversals). */
+function spawnCeilingWaveAttack(boss: BossState, speedScale: number): void {
+  const floorY = 15 * TILE_SIZE;
+  const count = boss.phase === 2 ? 4 : 3;
+  for (let i = 0; i < count; i++) {
+    const x = 70 + i * (340 / Math.max(1, count - 1));
+    const golden = i === Math.floor(count / 2);
+    pushOrb(
+      boss,
+      x,
+      4 * TILE_SIZE + 6,
+      0,
+      (boss.phase === 2 ? 150 : 122) * speedScale,
+      golden ? 7 : 6,
+      golden ? "#fde047" : "#facc15",
+      golden,
+      "orb"
+    );
+  }
+  if (boss.phase === 2) {
+    // Back-to-back wall-to-dash reversals: side wave + center ground hop wave
+    pushOrb(boss, 20, floorY - 72, 142 * speedScale, 0, 6, "#fb7185", false, "orb");
+    pushOrb(boss, 460, floorY - 72, -142 * speedScale, 0, 6, "#fb7185", false, "orb");
   }
 }
 
@@ -742,6 +960,7 @@ function damageBoss(
 
   if (boss.phase === 1 && boss.hp <= Math.ceil(boss.maxHp / 2)) {
     boss.phase = 2;
+    events.onBossPhaseChange?.(2);
     events.onBossRoar?.();
   }
   boss.state = "hurt";

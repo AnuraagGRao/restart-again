@@ -52,6 +52,7 @@ export interface PlayerState {
 
 export interface TrapCallbacks {
   onDeath?: (x: number, y: number, cause: string) => void;
+  onRespawn?: () => void;
   onCheckpoint?: (x: number, y: number) => void;
   onFakePortal?: (flee: boolean) => void;
   onParry?: (x: number, y: number, cause: string, chain: number) => void;
@@ -61,7 +62,7 @@ export interface TrapCallbacks {
 }
 
 export class PhysicsEngine {
-  // Nine Sols / Satori-inspired Kinetic Constants (keeps exact jump peak for all 50 levels!)
+  // Nine Sols / Satori-inspired Kinetic Constants (keeps exact jump peak for all 100 levels!)
   public static readonly RUN_SPEED = 140.0;
   public static readonly GRAVITY = 850.0;
   public static readonly APEX_THRESHOLD = 42.0;
@@ -118,7 +119,7 @@ export class PhysicsEngine {
     if (player.isDead) {
       player.respawnTimer -= dt;
       if (player.respawnTimer <= 0) {
-        this.respawn(player, room);
+        this.respawn(player, room, cbs);
       }
       return;
     }
@@ -787,7 +788,7 @@ export class PhysicsEngine {
     cbs?.onDeath?.(player.x + player.w / 2, player.y + player.h / 2, cause);
   }
 
-  public respawn(player: PlayerState, room: RoomData): void {
+  public respawn(player: PlayerState, room: RoomData, cbs?: TrapCallbacks): void {
     player.isDead = false;
     player.x = player.checkpointSpawn.x;
     player.y = player.checkpointSpawn.y;
@@ -805,6 +806,7 @@ export class PhysicsEngine {
     player.parryChain = 0;
     player.parryChainTimer = 0;
     Sound.playRespawn();
+    cbs?.onRespawn?.();
     Particles.emitDust(player.x + player.w / 2, player.y + player.h);
 
     // Reset transient room traps so deaths never cause soft-locks

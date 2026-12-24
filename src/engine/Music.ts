@@ -371,8 +371,8 @@ function normalizeChapter(chapterId: number): number {
   if (!Number.isFinite(chapterId)) return 0;
   const id = Math.round(chapterId);
   if (id <= 0) return 0;
-  if (id >= 5) return 5;
-  return id;
+  // Chapters 1-20 (5 rooms each): each pair reuses one of the 5 synthwave grooves.
+  return ((Math.floor((id - 1) / 2)) % 5) + 1;
 }
 
 class MusicEngine {

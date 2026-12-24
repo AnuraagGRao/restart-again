@@ -16,6 +16,7 @@ import {
   QuipToast,
   RoomData,
   getChapterForRoom,
+  roomAllowsGhosts,
 } from "./Types.ts";
 import { TILE_SIZE } from "./levelHelper.ts";
 import {
@@ -537,7 +538,7 @@ export class GameRenderer {
     }
 
     // 17.5 Speedrun Best-Run Ghost Replay (selected character, translucent gold silhouette!)
-    if (settings.showGhostReplay && ghostFrame) {
+    if (settings.showGhostReplay && ghostFrame && roomAllowsGhosts(room) && !activeBoss) {
       const [, gx, gy, gFacing, gDashing] = ghostFrame;
       const gFrame: PlayerAnimFrame = gDashing ? "dash" : "run1";
       const gSprite = getGoldGhostSprite(
@@ -567,6 +568,42 @@ export class GameRenderer {
 
     // 17.9 Active Boss, Trapped Pip Cage & Projectiles!
     if (activeBoss) {
+      // Pattern telegraph previews for expansion bosses (constant per-pattern timing)
+      if (activeBoss.state === "telegraph") {
+        const style = activeBoss.def.style;
+        const flash = Math.floor(elapsedTime * 1000 / 120) % 2 === 0;
+        if (style === "weave" || style === "medley") {
+          const laneY = (activeBoss.attackPattern % 2 === 0 ? 10 : 5) * TILE_SIZE;
+          ctx.fillStyle = flash ? hexToRgba(activeBoss.def.accent, 0.2) : hexToRgba(activeBoss.def.accent, 0.06);
+          ctx.fillRect(TILE_SIZE, laneY - 3, w - TILE_SIZE * 2, 22);
+          ctx.strokeStyle = hexToRgba(activeBoss.def.accent, flash ? 0.65 : 0.22);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(TILE_SIZE + 0.5, laneY - 2.5, w - TILE_SIZE * 2 - 1, 21);
+        }
+        if (style === "wall_shaft" || style === "medley") {
+          ctx.fillStyle = hexToRgba(activeBoss.def.accent, flash ? 0.3 : 0.08);
+          ctx.fillRect(4 * TILE_SIZE, 7 * TILE_SIZE, 2, 7 * TILE_SIZE);
+          ctx.fillRect(26 * TILE_SIZE - 2, 7 * TILE_SIZE, 2, 7 * TILE_SIZE);
+          ctx.strokeStyle = hexToRgba("#fb7185", flash ? 0.55 : 0.16);
+          ctx.strokeRect(6 * TILE_SIZE + 0.5, 8 * TILE_SIZE + 0.5, 18 * TILE_SIZE - 1, 2);
+        }
+        if (style === "crystal_dash" || style === "medley") {
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 20);
+          ctx.strokeStyle = hexToRgba(flash ? "#2dd4bf" : activeBoss.def.accent, 0.35 + pulse * 0.35);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(Math.round(activeBoss.x + activeBoss.w / 2), Math.round(activeBoss.y + activeBoss.h / 2), 26 + pulse * 8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (style === "ceiling_wave" || style === "medley") {
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 24);
+          ctx.fillStyle = hexToRgba("#facc15", flash ? 0.32 : 0.1 + pulse * 0.08);
+          ctx.fillRect(0, 0, w, 5);
+          ctx.fillStyle = hexToRgba("#fb7185", flash ? 0.75 : 0.25);
+          const fillW = Math.round(w * (0.25 + 0.25 * pulse));
+          ctx.fillRect(Math.round((w - fillW) / 2), 0, fillW, 3);
+        }
+      }
       // Trapped Pip in cage at the right edge of the arena
       const cageSprite = getCageSprite(activeBoss.cageBroken);
       const cxCage = Math.round(activeBoss.cageX);
@@ -912,7 +949,7 @@ export class GameRenderer {
       // Geometry-Dash-inspired color cycling: rich, saturated hues over a deep
       // controlled-luminance sky so bright tiles/player/spikes stay high-contrast.
       const hue = getCycleHue(time);
-      const chapterIdx = Math.max(0, Math.min(CHAPTER_HUE_OFFSETS.length - 1, chapter.id - 1));
+      const chapterIdx = Math.max(0, Math.min(CHAPTER_HUE_OFFSETS.length - 1, (chapter.id - 1) % CHAPTER_HUE_OFFSETS.length));
       const accentHue = hue + CHAPTER_HUE_OFFSETS[chapterIdx];
       const accent = hslToHex(accentHue, 88, 58);
       biomeChapter = {
@@ -962,7 +999,7 @@ export class GameRenderer {
     }
 
     // Rich atmospheric biome silhouettes (low-contrast, deterministic, zero shadowBlur)
-    switch (biomeChapter.id) {
+    switch (((biomeChapter.id - 1) % 5) + 1) {
       case 1:
         this.drawBootSectorBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;

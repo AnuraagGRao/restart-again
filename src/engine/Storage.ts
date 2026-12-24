@@ -8,8 +8,9 @@ import {
 } from "./Types.ts";
 
 const SAVE_KEY = "restart_again_save_v2";
-const MAX_ROOM_ID = 50;
+const MAX_ROOM_ID = 100;
 const MAX_GHOST_FRAMES = 500;
+const LEGACY_SAVE_KEYS = ["restart_best_v1", "restart_again_save_v1"];
 
 export const DEFAULT_MOBILE_LAYOUT: MobileLayoutSettings = {
   scale: 1,
@@ -178,7 +179,17 @@ export function saveBestGhost(save: SaveData, roomId: number, frames: GhostFrame
 
 export function loadSave(): SaveData {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    let raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) {
+      for (const legacyKey of LEGACY_SAVE_KEYS) {
+        const legacy = localStorage.getItem(legacyKey);
+        if (legacy) {
+          raw = legacy;
+          localStorage.setItem(SAVE_KEY, legacy);
+          break;
+        }
+      }
+    }
     if (!raw) return createDefaultSave();
 
     const parsed = JSON.parse(raw) as unknown;

@@ -1037,6 +1037,17 @@ const BOSS_ART: Record<string, BossArt> = {
   boss_bell: drawBell,
   mini_jester: drawJester,
   boss_king: drawJester,
+  // Expansion bosses reuse the 5 handcrafted boss rigs with new palettes/telegraph accents
+  mini_glint: drawJester,
+  boss_loom: drawBell,
+  mini_razor: drawBoar,
+  boss_shaft: drawBell,
+  mini_mote: drawMask,
+  boss_isle: drawMask,
+  mini_ronin: drawJester,
+  boss_ceiling: drawBoar,
+  mini_herald: drawJester,
+  boss_again: drawJester,
 };
 
 const BOSS_ACCENTS: Record<string, string> = {
@@ -1050,6 +1061,16 @@ const BOSS_ACCENTS: Record<string, string> = {
   boss_bell: "#5eead4",
   mini_jester: "#f43f5e",
   boss_king: "#ff4655",
+  mini_glint: "#38bdf8",
+  boss_loom: "#fde047",
+  mini_razor: "#fb7185",
+  boss_shaft: "#a78bfa",
+  mini_mote: "#6366f1",
+  boss_isle: "#2dd4bf",
+  mini_ronin: "#f97316",
+  boss_ceiling: "#facc15",
+  mini_herald: "#f43f5e",
+  boss_again: "#ffb800",
 };
 
 const bossCache = new Map<string, HTMLCanvasElement>();

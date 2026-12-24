@@ -1,0 +1,38 @@
+import type { BossDef } from "../Types.ts";
+
+export const BOSS_DEFS_GROUP5: BossDef[] = [
+  {
+    id: "mini_herald",
+    chapter: 19,
+    afterRoom: 95,
+    isMini: true,
+    name: "Gauntlet Herald",
+    subtitle: "Every trick, one herald.",
+    maxHp: 4,
+    pipId: "pip_gauntlet",
+    pipName: "Gauntlet Pip",
+    pipColor: "#f43f5e",
+    accent: "#f43f5e",
+    bgTop: "#17060c",
+    bgBottom: "#300b1b",
+    style: "finale",
+    defeatQuip: "Gauntlet Pip salutes the veteran!",
+  },
+  {
+    id: "boss_again",
+    chapter: 20,
+    afterRoom: 100,
+    isMini: false,
+    name: "The A:Gain Engine",
+    subtitle: "Three beats. Two phases. One more loop.",
+    maxHp: 6,
+    pipId: "pip_again",
+    pipName: "Again Pip",
+    pipColor: "#ffb800",
+    accent: "#ffb800",
+    bgTop: "#161003",
+    bgBottom: "#2e2005",
+    style: "medley",
+    defeatQuip: "Loop complete. Again Pip starts the A:Gain!",
+  },
+];

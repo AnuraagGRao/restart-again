@@ -1,0 +1,38 @@
+import type { BossDef } from "../Types.ts";
+
+export const BOSS_DEFS_GROUP2: BossDef[] = [
+  {
+    id: "mini_razor",
+    chapter: 13,
+    afterRoom: 65,
+    isMini: true,
+    name: "Blade Whelp",
+    subtitle: "Twin kicks, tiny horns.",
+    maxHp: 3,
+    pipId: "pip_razor",
+    pipName: "Razor Pip",
+    pipColor: "#fb7185",
+    accent: "#fb7185",
+    bgTop: "#180810",
+    bgBottom: "#30101d",
+    style: "charge_parry",
+    defeatQuip: "Razor Pip folds its blades and hops aboard!",
+  },
+  {
+    id: "boss_shaft",
+    chapter: 14,
+    afterRoom: 70,
+    isMini: false,
+    name: "Twin-Wall Warden",
+    subtitle: "Kick the walls. Read the spark telegraph.",
+    maxHp: 5,
+    pipId: "pip_twin",
+    pipName: "Twin Pip",
+    pipColor: "#a78bfa",
+    accent: "#a78bfa",
+    bgTop: "#0d081c",
+    bgBottom: "#1c1236",
+    style: "wall_shaft",
+    defeatQuip: "Shaft cleared. Twin Pip mirrors your moves!",
+  },
+];

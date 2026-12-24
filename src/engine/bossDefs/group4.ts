@@ -1,0 +1,38 @@
+import type { BossDef } from "../Types.ts";
+
+export const BOSS_DEFS_GROUP4: BossDef[] = [
+  {
+    id: "mini_ronin",
+    chapter: 17,
+    afterRoom: 85,
+    isMini: true,
+    name: "Rush Ronin",
+    subtitle: "Fast feet, sharp timing.",
+    maxHp: 4,
+    pipId: "pip_kaizo",
+    pipName: "Kaizo Pip",
+    pipColor: "#f97316",
+    accent: "#f97316",
+    bgTop: "#160a03",
+    bgBottom: "#2e1506",
+    style: "rhythm_parry",
+    defeatQuip: "Kaizo Pip lands a flawless bow!",
+  },
+  {
+    id: "boss_ceiling",
+    chapter: 18,
+    afterRoom: 90,
+    isMini: false,
+    name: "Low-Ceiling Tyrant",
+    subtitle: "Watch the top bar. Hop the waves.",
+    maxHp: 5,
+    pipId: "pip_ceiling",
+    pipName: "Ceiling Pip",
+    pipColor: "#facc15",
+    accent: "#facc15",
+    bgTop: "#151003",
+    bgBottom: "#2c2005",
+    style: "ceiling_wave",
+    defeatQuip: "Ceiling shattered. Ceiling Pip drops in!",
+  },
+];

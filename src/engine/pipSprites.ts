@@ -642,6 +642,16 @@ const PIP_ART: Record<string, PipArt> = {
   pip_cloud: drawCloud,
   pip_heart: drawHeart,
   pip_crown: drawCrown,
+  pip_spark: drawWisp,
+  pip_glitch: drawWisp,
+  pip_razor: drawOwl,
+  pip_twin: drawOwl,
+  pip_void: drawWisp,
+  pip_isle: drawCloud,
+  pip_kaizo: drawEmber,
+  pip_ceiling: drawNote,
+  pip_gauntlet: drawHeart,
+  pip_again: drawCrown,
 };
 
 const pipCache = new Map<string, HTMLCanvasElement>();

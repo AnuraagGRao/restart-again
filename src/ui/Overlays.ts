@@ -203,7 +203,7 @@ export class OverlayManager {
 
     const html = `
       <div class="ui-panel ui-menu-panel" role="dialog" aria-label="Main menu">
-        <div class="ui-kicker">50 PRECISION TRAP ROOMS · 5 CHAPTERS · <span style="color: var(--white);">${save.rescuedPips.length}/10 MATES</span></div>
+        <div class="ui-kicker">${totalRooms} PRECISION TRAP ROOMS · ${CHAPTERS.length} CHAPTERS · <span style="color: var(--white);">${save.rescuedPips.length}/20 MATES</span></div>
         <h1 class="ui-title">RE:START <span class="ui-title-accent">A:GAIN?</span></h1>
 
         <div class="ui-menu-actions">
@@ -316,7 +316,7 @@ export class OverlayManager {
 
   public showLevelSelect(save: SaveData, rooms: RoomData[]): void {
     this.clearResetArm();
-    const defaultChapter = getChapterForRoom(Math.max(1, Math.min(rooms.length || 50, save.unlockedUpTo))).id;
+    const defaultChapter = getChapterForRoom(Math.max(1, Math.min(rooms.length || 100, save.unlockedUpTo))).id;
     if (this.currentScreen !== "level_select" || this.activeChapter < 1 || this.activeChapter > CHAPTERS.length) {
       this.activeChapter = defaultChapter;
     }
@@ -903,25 +903,25 @@ export class OverlayManager {
   public showVictory(save: SaveData): void {
     this.clearResetArm();
     this.setAccent("#ffb800", "rgba(255, 184, 0, 0.2)");
-    const totals = countTotals(save, 50);
+    const totals = countTotals(save, 100);
 
     const html = `
       <div class="ui-panel ui-victory-panel" role="dialog" aria-label="Campaign victory">
-        <div class="ui-kicker">${totals.cleared}/50 ROOMS · CAMPAIGN CLEARED</div>
+        <div class="ui-kicker">${totals.cleared}/100 ROOMS · A:GAIN LOOP COMPLETE</div>
         <h2 class="ui-title">VICTORY</h2>
-        <p class="ui-quip">Kernel Panic defeated. Actual legend status.</p>
+        <p class="ui-quip">The A:Gain Engine defeated. Loop back to Chapter 1, legend.</p>
 
         <div class="ui-stat-strip ui-stat-strip-gold">
           <div class="ui-stat"><span>TOTAL TIME</span><strong>${formatTime(save.totalTime)}</strong></div>
           <div class="ui-stat"><span>TOTAL DEATHS</span><strong>${save.totalDeaths}</strong></div>
-          <div class="ui-stat"><span>STARS</span><strong>★ ${totals.stars}/150</strong></div>
-          <div class="ui-stat" style="grid-column: 1 / -1;"><span>MATES</span><strong>${save.rescuedPips.length}/10</strong></div>
+          <div class="ui-stat"><span>STARS</span><strong>★ ${totals.stars}/300</strong></div>
+          <div class="ui-stat" style="grid-column: 1 / -1;"><span>MATES</span><strong>${save.rescuedPips.length}/20</strong></div>
         </div>
 
         <div class="ui-clear-actions">
           <div class="ui-btn-row">
             <button type="button" class="ui-btn ui-btn-primary" data-action="levels">LEVEL SELECT</button>
-            <button type="button" class="ui-btn ui-btn-secondary" data-action="replay">PLAY AGAIN</button>
+            <button type="button" class="ui-btn ui-btn-secondary" data-action="replay">A:GAIN — LOOP TO CH.1</button>
           </div>
           <button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="menu">MAIN MENU</button>
         </div>
@@ -1158,7 +1158,7 @@ export class OverlayManager {
            style="--char-accent: ${preview.accent}; --char-accent-dim: ${hexToRgba(preview.accent, 0.18)}; --char-secondary: ${preview.secondary};">
         <div class="ui-header-row">
           <div>
-            <div class="ui-kicker">CHARACTER LOCKER <span class="ui-heading-dim">· MATES ${save.rescuedPips.length}/10</span></div>
+            <div class="ui-kicker">CHARACTER LOCKER <span class="ui-heading-dim">· MATES ${save.rescuedPips.length}/20</span></div>
             <h2 class="ui-heading">SKINS <span class="ui-heading-dim">· ${unlockedCount}/${CHARACTERS.length} UNLOCKED</span></h2>
           </div>
           <button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="back">BACK</button>

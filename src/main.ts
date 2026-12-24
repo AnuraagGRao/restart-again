@@ -24,6 +24,7 @@ import {
   getChapterForRoom,
   QuipToast,
   RoomData,
+  roomAllowsGhosts,
 } from "./engine/Types.ts";
 import { CHARACTERS, getUnlockedIds } from "./engine/Characters.ts";
 import {
@@ -60,6 +61,7 @@ function initGame(): void {
   let deathEchoes: DeathEcho[] = [];
   let ghostRecording: GhostFrame[] = [];
   let ghostSampleTimer = 0;
+  let ghostFrame: GhostFrame | null = null;
   let roomTime = 0;
   let chapterTime = 0;
   let chapterDeaths = 0;
@@ -177,6 +179,14 @@ function initGame(): void {
     quip = { text, ttl, maxTtl: ttl };
   }
 
+  /** Flush path-replay recording/hydration buffers and dash afterimage trail pool. */
+  function resetGhostRuntime(clearTrails = true): void {
+    ghostRecording = [];
+    ghostSampleTimer = 0;
+    ghostFrame = null;
+    if (clearTrails) Particles.clearGhostTrails();
+  }
+
   function startBossArena(boss: BossDef): void {
     activeBoss = createBossState(boss);
     pendingPostBossRoomId = boss.afterRoom;
@@ -184,9 +194,8 @@ function initGame(): void {
     currentChapter = getChapterForRoom(boss.afterRoom);
     roomTime = 0;
     deathEchoes = [];
-    ghostRecording = [];
+    resetGhostRuntime();
     Particles.particles = [];
-    Particles.ghostTrails = [];
     player.checkpointSpawn = { ...currentRoom.spawn };
     player.x = currentRoom.spawn.x;
     player.y = currentRoom.spawn.y;
@@ -237,12 +246,13 @@ function initGame(): void {
       mode = "victory";
       Sound.playVictory();
       Music.setPaused(true);
+      player.loopCount += 1;
       overlays.showVictory(save);
       return;
     }
 
     if (clearedId % 10 === 0) {
-      const nextChapter = CHAPTERS[clearedChapter.id] ?? null;
+      const nextChapter = CHAPTERS.find((c) => c.id === clearedChapter.id + 1) ?? null;
       mode = "chapter_clear";
       Sound.playChapterClear();
       Music.setPaused(true);
@@ -275,11 +285,9 @@ function initGame(): void {
 
     roomTime = 0;
     deathEchoes = [];
-    ghostRecording = [];
-    ghostSampleTimer = 0;
+    resetGhostRuntime();
     quip = null;
     Particles.particles = [];
-    Particles.ghostTrails = [];
 
     player.checkpointSpawn = { ...currentRoom.spawn };
     player.roomDeaths = 0;
@@ -400,33 +408,37 @@ function initGame(): void {
     const prevBestTime = save.records[clearedId]?.bestTime ?? null;
 
     // Record progress & unlock next room immediately
-    recordLevelClear(save, clearedId, clearTime, clearDeaths, currentRoom.parTime);
-    if (ghostRecording.length > 0 && (prevBestTime === null || clearTime <= prevBestTime)) {
+    recordLevelClear(save, clearedId, clearTime, clearDeaths, currentRoom.parTime);    if (
+      roomAllowsGhosts(currentRoom) &&
+      ghostRecording.length > 0 &&
+      (prevBestTime === null || clearTime <= prevBestTime)
+    ) {
       saveBestGhost(save, clearedId, ghostRecording);
     }
     chapterTime += clearTime;
     chapterDeaths += clearDeaths;
     checkCharacterUnlocks();
 
-    // Teleport into Mini-Boss (after Lv 5/15/25/35/45) or Chapter Boss (after Lv 10/20/30/40/50)!
+    // Teleport into Mini-Boss after every chapter (5, 15, ... 95) or Main Boss every 10th room (10, 20, ... 100)!
     const boss = getBossAfterRoom(clearedId);
     if (boss) {
       startBossArena(boss);
       return;
     }
 
-    // Campaign Victory (cleared Room 50)!
+    // Campaign Victory (cleared Room 100 finale boss, handled in finishBossArena / portal loop)
     if (clearedId >= ROOMS.length) {
       mode = "victory";
       Sound.playVictory();
       Music.setPaused(true);
+      player.loopCount += 1;
       overlays.showVictory(save);
       return;
     }
 
-    // Chapter Clear (cleared Room 10, 20, 30, 40)!
+    // Chapter Clear fallback (rooms 10, 20, ... 100; boss arena usually intercepts these first)
     if (clearedId % 10 === 0) {
-      const nextChapter = CHAPTERS[clearedChapter.id] ?? null;
+      const nextChapter = CHAPTERS.find((c) => c.id === clearedChapter.id + 1) ?? null;
       mode = "chapter_clear";
       Sound.playChapterClear();
       Music.setPaused(true);
@@ -506,7 +518,7 @@ function initGame(): void {
       persistSave(save);
       mode = "playing";
       overlays.hide();
-      loadRoom(nextId, true, nextId % 10 === 1);
+      loadRoom(nextId, true, nextId % 5 === 1);
     },
     onBackToMenu: () => {
       Sound.unlock();
@@ -724,6 +736,12 @@ function initGame(): void {
   }
 
   window.addEventListener("resize", resize);
+  // Flush ghosts/trails on tab switch so stale silhouettes never leak across rooms/portals.
+  document.addEventListener("visibilitychange", () => {
+    resetGhostRuntime();
+    lastTime = performance.now();
+  });
+  window.addEventListener("pagehide", () => resetGhostRuntime());
   applySettings(save.settings);
   resize();
   enterMenu();
@@ -767,13 +785,15 @@ function initGame(): void {
           save.totalDeaths += 1;
           deathEchoes.push({ x, y, age: 0 });
           if (deathEchoes.length > MAX_ECHOES_PER_ROOM) deathEchoes.shift();
-          ghostRecording = [];
-          ghostSampleTimer = 0;
+          resetGhostRuntime();
           Music.setTension(player.roomDeaths);
           triggerHaptic("death", true);
           if (cause !== "restart") {
             showQuip(pickQuip(cause), 1.9);
           }
+        },
+        onRespawn: () => {
+          resetGhostRuntime();
         },
         onParry: (_x, _y, _cause, chain) => {
           save.totalParries = (save.totalParries ?? 0) + 1;
@@ -813,6 +833,9 @@ function initGame(): void {
             physics.screenShake = Math.max(physics.screenShake, 6.0);
             Sound.playBossRoar();
           },
+          onBossPhaseChange: () => {
+            resetGhostRuntime();
+          },
           onProjectileParried: (px, py) => {
             save.totalParries = (save.totalParries ?? 0) + 1;
             physics.screenShake = Math.max(physics.screenShake, 7.0);
@@ -826,12 +849,14 @@ function initGame(): void {
             physics.killPlayer(player, currentRoom, "boss", {
               onDeath: () => {
                 save.totalDeaths += 1;
+                resetGhostRuntime();
                 triggerHaptic("death", true);
                 if (activeBoss) startBossArena(activeBoss.def);
               },
             });
           },
           onBossDefeated: () => {
+            resetGhostRuntime();
             physics.screenShake = Math.max(physics.screenShake, 12.0);
             Sound.playBossHit();
             Sound.playChapterClear();
@@ -864,8 +889,9 @@ function initGame(): void {
         globalTime
       );
 
-      // Record Speedrun Ghost samples (~20Hz)
-      if (!player.isDead && !activeBoss) {
+      // Record Speedrun Ghost samples (~20Hz) — never in boss rooms.
+      ghostFrame = null;
+      if (roomAllowsGhosts(currentRoom) && !activeBoss && !player.isDead) {
         ghostSampleTimer += dt;
         if (ghostSampleTimer >= 0.05 && ghostRecording.length < 500) {
           ghostSampleTimer = 0;
@@ -877,15 +903,19 @@ function initGame(): void {
             player.isDashing ? 1 : 0,
           ]);
         }
+      } else if (!roomAllowsGhosts(currentRoom) || activeBoss) {
+        ghostRecording = [];
+        ghostSampleTimer = 0;
       }
 
-      // Find best ghost frame matching current roomTime
-      let ghostFrame: GhostFrame | null = null;
-      const savedGhost = save.ghosts[currentRoom.id];
-      if (save.settings.showGhostReplay && savedGhost && savedGhost.length > 0) {
-        for (let i = 0; i < savedGhost.length; i++) {
-          if (savedGhost[i][0] <= roomTime) ghostFrame = savedGhost[i];
-          else break;
+      // Hydrate best-run ghost frame matching current roomTime — never in boss rooms.
+      if (roomAllowsGhosts(currentRoom) && !activeBoss && save.settings.showGhostReplay) {
+        const savedGhost = save.ghosts[currentRoom.id];
+        if (savedGhost && savedGhost.length > 0) {
+          for (let i = 0; i < savedGhost.length; i++) {
+            if (savedGhost[i][0] <= roomTime) ghostFrame = savedGhost[i];
+            else break;
+          }
         }
       }
 

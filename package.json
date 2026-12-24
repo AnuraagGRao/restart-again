@@ -2,11 +2,12 @@
   "name": "restart-again",
   "version": "0.1.0",
   "private": true,
-  "description": "Re:Start A:Gain? — 50-Room 2D Precision Trap Platformer",
+  "description": "Re:Start A:Gain? — 100-Room 2D Precision Trap Platformer",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "validate": "node --experimental-strip-types scripts/validate_levels.ts"
   },
   "devDependencies": {
     "typescript": "^5.8.0",

@@ -1,6 +1,6 @@
 # Re:Start A:Gain?
 
-A 50-room 2D precision trap platformer with 5 dark-neon chapters, airborne Easy Focus mode, trap parrying, 8-way dash, speedrun ghosts, and procedural Web Audio synthwave BGM.
+A 100-room 2D precision trap platformer with 20 dark-neon chapters, 20 bosses, airborne Easy Focus mode, trap parrying, 8-way dash, speedrun ghosts, and procedural Web Audio synthwave BGM.
 
 Live at: **[restart.anuraaggrao.com](https://restart.anuraaggrao.com)**
 

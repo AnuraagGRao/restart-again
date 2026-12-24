@@ -1,0 +1,38 @@
+import type { BossDef } from "../Types.ts";
+
+export const BOSS_DEFS_GROUP3: BossDef[] = [
+  {
+    id: "mini_mote",
+    chapter: 15,
+    afterRoom: 75,
+    isMini: true,
+    name: "Void Mote",
+    subtitle: "Tiny spark in the dark.",
+    maxHp: 3,
+    pipId: "pip_void",
+    pipName: "Void Pip",
+    pipColor: "#818cf8",
+    accent: "#6366f1",
+    bgTop: "#07081e",
+    bgBottom: "#101438",
+    style: "reflect",
+    defeatQuip: "Void Pip blinks into your party!",
+  },
+  {
+    id: "boss_isle",
+    chapter: 16,
+    afterRoom: 80,
+    isMini: false,
+    name: "Isle Custodian",
+    subtitle: "Pulse, chain, dash. Read the color.",
+    maxHp: 5,
+    pipId: "pip_isle",
+    pipName: "Isle Pip",
+    pipColor: "#2dd4bf",
+    accent: "#2dd4bf",
+    bgTop: "#041616",
+    bgBottom: "#0a2c2c",
+    style: "crystal_dash",
+    defeatQuip: "Island chain complete. Isle Pip drifts along!",
+  },
+];

@@ -92,6 +92,10 @@ export class ParticleSystem {
     });
   }
 
+  public clearGhostTrails(): void {
+    this.ghostTrails.length = 0;
+  }
+
   public emitDeathShatter(x: number, y: number): void {
     const colors = ["#00f0ff", "#ff4655", "#ffffff", "#ffb800"];
     for (let i = 0; i < 36; i++) {
