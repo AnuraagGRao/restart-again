@@ -1,0 +1,30 @@
+export const SARCASTIC_QUIPS: string[] = [
+  "Did you even look at that floor?",
+  "Nantouka naru sa... maybe next try.",
+  "That spike really said hi.",
+  "Gravity stays undefeated.",
+  "Skill issue? No, trust issue.",
+  "Bro jumped straight into destiny.",
+  "One more try. Definitely this time.",
+  "Frick. That was almost clean.",
+  "Check the ceiling next time.",
+  "110ms respawn, zero excuses.",
+  "Your character needs a helmet.",
+  "That wasn't a shortcut, bro.",
+  "The portal laughed a little.",
+  "Calculated. Badly.",
+  "Plot armor revoked.",
+  "Oops, forgot that tile wasn't real.",
+  "Muscle memory is loading...",
+  "Death count looking sporty.",
+  "You blinked, didn't you?",
+  "Respawning before the rage hits.",
+];
+
+export const CHAPTER_CLEAR_QUIPS: Record<number, string> = {
+  1: "Boot Sector cleared. Now the floor lies to you.",
+  2: "Mirage Protocol beaten. Hope you enjoyed the bonks.",
+  3: "Grinder Foundry survived. Somehow still in one piece.",
+  4: "Pulse Spire conquered. The rhythm was merciful.",
+  5: "KERNEL PANIC DEFEATED. Actual legend status.",
+};

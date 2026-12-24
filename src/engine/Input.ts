@@ -123,6 +123,21 @@ export class InputManager {
   public get restartJustPressed(): boolean {
     return this.keysJustPressed.has("KeyR");
   }
+
+  public get pauseJustPressed(): boolean {
+    return this.keysJustPressed.has("Escape") || this.keysJustPressed.has("KeyP");
+  }
+
+  public get muteJustPressed(): boolean {
+    return this.keysJustPressed.has("KeyM");
+  }
+
+  public clearAll(): void {
+    this.keysDown.clear();
+    this.keysJustPressed.clear();
+    this.keysJustReleased.clear();
+    this.jumpBufferTimer = 0;
+  }
 }
 
 export const Input = new InputManager();
