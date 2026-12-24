@@ -99,7 +99,11 @@ export class InputManager {
 
       const press = (e: PointerEvent) => {
         e.preventDefault();
-        btn.setPointerCapture?.(e.pointerId);
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // iOS Safari can throw InvalidStateError on multi-touch pointer capture.
+        }
         btn.classList.add("pressed");
         this.setVirtualKey(code, true);
       };
@@ -113,6 +117,10 @@ export class InputManager {
       btn.addEventListener("pointerup", release);
       btn.addEventListener("pointercancel", release);
       btn.addEventListener("lostpointercapture", release);
+      btn.addEventListener("touchend", () => {
+        btn.classList.remove("pressed");
+        this.setVirtualKey(code, false);
+      }, { passive: true });
       btn.addEventListener("contextmenu", (e) => e.preventDefault());
     });
   }

@@ -21,16 +21,17 @@ export interface OverlayCallbacks {
   onNextChapter: () => void;
   onSettingChange: <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => void;
   onResetProgress: () => void;
+  onInstallApp: () => void;
   onMenuClickSound: () => void;
 }
 
 function escapeHtml(text: string): string {
   return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function formatTime(seconds: number): string {
@@ -141,7 +142,7 @@ export class OverlayManager {
     fn();
   }
 
-  public showMenu(save: SaveData, roomsCount: number): void {
+  public showMenu(save: SaveData, roomsCount: number, showInstallBtn = true): void {
     this.clearResetArm();
     const totalRooms = Math.max(1, roomsCount);
     const continueRoomId = Math.max(1, Math.min(totalRooms, save.unlockedUpTo));
@@ -172,11 +173,18 @@ export class OverlayManager {
               <span class="ui-btn-sub">${save.settings.easyMode ? "Easy Focus ON" : save.settings.muted ? "Muted" : `${Math.round(save.settings.sfxVolume * 100)}% SFX`}</span>
             </button>
           </div>
-          ${
-            hasProgress
-              ? `<button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="new">Start New Run (Lv 1)</button>`
-              : ""
-          }
+          <div class="ui-btn-row">
+            ${
+              showInstallBtn
+                ? `<button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="install">↓ GET APP (PHONE / DOCK)</button>`
+                : ""
+            }
+            ${
+              hasProgress
+                ? `<button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="new">Start New Run (Lv 1)</button>`
+                : ""
+            }
+          </div>
         </div>
 
         <div class="ui-legend" aria-label="Controls">
@@ -202,8 +210,51 @@ export class OverlayManager {
     this.root?.querySelector('[data-action="settings"]')?.addEventListener("click", () => {
       this.click(() => this.callbacks.onOpenSettings());
     });
+    this.root?.querySelector('[data-action="install"]')?.addEventListener("click", () => {
+      this.click(() => this.callbacks.onInstallApp());
+    });
     this.root?.querySelector('[data-action="new"]')?.addEventListener("click", () => {
       this.click(() => this.callbacks.onStartNew());
+    });
+  }
+
+  public showInstallGuide(
+    modeLabel: "ios" | "mac-safari" | "android" | "desktop",
+    onBack: () => void
+  ): void {
+    const stepsHtml =
+      modeLabel === "ios"
+        ? `
+          <div class="ui-stat" style="text-align:left; gap:6px; font-size:11px; line-height:1.45;">
+            <div><strong style="color:var(--accent)">1.</strong> Tap the <strong>Share</strong> button (square with arrow ↑) in Safari.</div>
+            <div><strong style="color:var(--accent)">2.</strong> Scroll down and tap <strong>Add to Home Screen</strong>.</div>
+            <div><strong style="color:var(--accent)">3.</strong> Tap <strong>Add</strong> — launches fullscreen like a native app!</div>
+          </div>`
+        : modeLabel === "mac-safari"
+          ? `
+          <div class="ui-stat" style="text-align:left; gap:6px; font-size:11px; line-height:1.45;">
+            <div><strong style="color:var(--accent)">1.</strong> In Safari's top menu bar, click <strong>File</strong>.</div>
+            <div><strong style="color:var(--accent)">2.</strong> Click <strong>Add to Dock…</strong></div>
+            <div><strong style="color:var(--accent)">3.</strong> Launch <strong>Re:Start?</strong> anytime as its own dark-mode window!</div>
+          </div>`
+          : `
+          <div class="ui-stat" style="text-align:left; gap:6px; font-size:11px; line-height:1.45;">
+            <div><strong style="color:var(--accent)">1.</strong> Open your browser menu (<strong>⋮</strong> in Chrome / Edge).</div>
+            <div><strong style="color:var(--accent)">2.</strong> Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</div>
+            <div><strong style="color:var(--accent)">3.</strong> Plays fullscreen &amp; caches offline for instant load!</div>
+          </div>`;
+
+    const html = `
+      <div class="ui-panel ui-pause-panel" role="dialog" aria-label="Install app">
+        <div class="ui-kicker">INSTALL AS APP</div>
+        <h2 class="ui-heading">PLAY <span class="ui-title-accent">FULLSCREEN</span></h2>
+        ${stepsHtml}
+        <button type="button" class="ui-btn ui-btn-primary ui-btn-wide" data-action="back">GOT IT</button>
+      </div>
+    `;
+    this.open("settings", html, onBack);
+    this.root?.querySelector('[data-action="back"]')?.addEventListener("click", () => {
+      this.click(onBack);
     });
   }
 

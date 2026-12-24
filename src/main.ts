@@ -193,12 +193,38 @@ function initGame(): void {
     resize();
   }
 
+  // PWA install prompt tracking (Chrome / Edge / Android)
+  let deferredInstallPrompt: (Event & {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+  }) | null = null;
+  const isStandalone = () =>
+    window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    window.matchMedia?.("(display-mode: fullscreen)")?.matches ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e as typeof deferredInstallPrompt;
+    if (mode === "menu") overlays.showMenu(save, ROOMS.length, !isStandalone());
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (mode === "menu") overlays.showMenu(save, ROOMS.length, false);
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
+
   function enterMenu(): void {
     mode = "menu";
     Input.clearAll();
     Music.setPaused(false);
     Music.start(0);
-    overlays.showMenu(save, ROOMS.length);
+    overlays.showMenu(save, ROOMS.length, !isStandalone());
   }
 
   function enterPause(): void {
@@ -349,21 +375,45 @@ function initGame(): void {
       currentRoomId = 1;
       enterMenu();
     },
+    onInstallApp: () => {
+      Sound.unlock();
+      if (deferredInstallPrompt) {
+        void deferredInstallPrompt.prompt().then(() => {
+          deferredInstallPrompt = null;
+        }).catch(() => {});
+        return;
+      }
+      const ua = navigator.userAgent;
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isMacSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(ua) && !isIOS;
+      const isAndroid = /Android/i.test(ua);
+      overlays.showInstallGuide(
+        isIOS ? "ios" : isMacSafari ? "mac-safari" : isAndroid ? "android" : "desktop",
+        () => enterMenu()
+      );
+    },
     onMenuClickSound: () => {
       Sound.unlock();
       Sound.playMenuClick();
     },
   });
 
-  // Unlock audio on first user gesture anywhere on page
-  const unlockOnce = () => {
+  // Unlock audio on first user gesture (includes touchend/click for strict iOS Safari AudioContext rules)
+  const unlockAudio = () => {
     Sound.unlock();
     if (mode === "menu") Music.start(0);
-    window.removeEventListener("pointerdown", unlockOnce);
-    window.removeEventListener("keydown", unlockOnce);
+    const ctx = Sound.getContext();
+    if (ctx && ctx.state === "running") {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("touchend", unlockAudio);
+      window.removeEventListener("click", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+    }
   };
-  window.addEventListener("pointerdown", unlockOnce, { passive: true });
-  window.addEventListener("keydown", unlockOnce, { passive: true });
+  window.addEventListener("pointerdown", unlockAudio, { passive: true });
+  window.addEventListener("touchend", unlockAudio, { passive: true });
+  window.addEventListener("click", unlockAudio, { passive: true });
+  window.addEventListener("keydown", unlockAudio, { passive: true });
 
   // Bind pause touch button cleanly
   const touchPause = document.getElementById("touch-pause");
