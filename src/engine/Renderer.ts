@@ -53,6 +53,48 @@ function hash01(n: number): number {
   return s - Math.floor(s);
 }
 
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const lig = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toByte = (v: number): string =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toByte(r)}${toByte(g)}${toByte(b)}`;
+}
+
+function hsla(h: number, s: number, l: number, a: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  return `hsla(${hue.toFixed(1)}, ${s}%, ${l}%, ${a})`;
+}
+
+/**
+ * Smooth, non-flashing hue phase for the Geometry-Dash-inspired cycling backdrop.
+ * Linear drift layered with slow opposing sinusoids keeps transitions hypnotic.
+ */
+function getCycleHue(time: number): number {
+  const drift = time * 24;
+  const swell = Math.sin(time * 0.31) * 34;
+  const shimmer = Math.sin(time * 0.13 + 1.7) * 18;
+  return (((drift + swell + shimmer) % 360) + 360) % 360;
+}
+
+// Gentle per-chapter hue offsets so all 5 biomes tint harmoniously with the cycle.
+const CHAPTER_HUE_OFFSETS = [0, 16, -14, 32, -26];
+
 // Cache the chapter backdrop gradient so the per-frame backdrop stays allocation-light.
 let backdropGradKey = "";
 let backdropGradCtx: CanvasRenderingContext2D | null = null;
@@ -195,7 +237,16 @@ export class GameRenderer {
         ctx.fillRect(Math.round(mx), Math.round(my), 2, 2);
       }
     } else {
-      this.drawChapterBackdrop(ctx, w, h, chapter, elapsedTime, this.cameraX, this.cameraY);
+      this.drawChapterBackdrop(
+        ctx,
+        w,
+        h,
+        chapter,
+        elapsedTime,
+        this.cameraX,
+        this.cameraY,
+        settings.gColorCycle !== false
+      );
     }
 
     ctx.save();
@@ -760,7 +811,7 @@ export class GameRenderer {
   }
 
   /** Animated dark-neon backdrop for Main Menu & Level Select screens. */
-  public renderMenuBackdrop(time: number, chapterId: number): void {
+  public renderMenuBackdrop(time: number, chapterId: number, colorCycle = true): void {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -770,7 +821,7 @@ export class GameRenderer {
 
     const driftX = time * 12;
     const driftY = Math.sin(time * 0.25) * 8;
-    this.drawChapterBackdrop(ctx, w, h, chapter, time, driftX, driftY);
+    this.drawChapterBackdrop(ctx, w, h, chapter, time, driftX, driftY, colorCycle);
 
     // Subtle moving horizontal scan beam
     const beamY = ((time * 28) % (h + 40)) - 20;
@@ -852,32 +903,94 @@ export class GameRenderer {
     chapter: ChapterDef,
     time: number,
     camX: number,
-    camY: number
+    camY: number,
+    colorCycle = true
   ): void {
-    ctx.fillStyle = getBackdropGradient(ctx, h, chapter);
-    ctx.fillRect(0, 0, w, h);
+    let biomeChapter = chapter;
+
+    if (colorCycle) {
+      // Geometry-Dash-inspired color cycling: rich, saturated hues over a deep
+      // controlled-luminance sky so bright tiles/player/spikes stay high-contrast.
+      const hue = getCycleHue(time);
+      const chapterIdx = Math.max(0, Math.min(CHAPTER_HUE_OFFSETS.length - 1, chapter.id - 1));
+      const accentHue = hue + CHAPTER_HUE_OFFSETS[chapterIdx];
+      const accent = hslToHex(accentHue, 88, 58);
+      biomeChapter = {
+        ...chapter,
+        accent,
+        accentDim: hexToRgba(accent, 0.18),
+        gridColor: hexToRgba(accent, 0.055),
+      };
+
+      // Deep saturated sky gradient (lightness kept low: 6% → 13%)
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, hslToHex(hue, 70, 6));
+      sky.addColorStop(0.52, hslToHex(hue + 16, 76, 9.5));
+      sky.addColorStop(1, hslToHex(hue + 38, 82, 13.5));
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // Horizon glow band hugging the biome skyline
+      const horizonY = Math.round(h * 0.64 - camY * 0.02);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 0.9);
+      const glow = ctx.createLinearGradient(0, horizonY - 46, 0, horizonY + 30);
+      glow.addColorStop(0, hsla(hue + 22, 95, 60, 0));
+      glow.addColorStop(0.52, hsla(hue + 22, 95, 60, 0.09 + pulse * 0.03));
+      glow.addColorStop(1, hsla(hue + 44, 95, 55, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, horizonY - 46, w, 76);
+
+      // Soft radial aura on the horizon (subtle horizon bloom)
+      const auraX = w * 0.5 - camX * 0.04;
+      const aura = ctx.createRadialGradient(auraX, horizonY, 6, auraX, horizonY, w * 0.55);
+      aura.addColorStop(0, hsla(hue + 18, 100, 62, 0.11 + pulse * 0.025));
+      aura.addColorStop(1, hsla(hue + 18, 100, 62, 0));
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle parallax tint wash (complementary hue, anchored to camera drift)
+      const tintX = w * 0.5 - camX * 0.08;
+      const tintY = h * 0.42 - camY * 0.06;
+      const tint = ctx.createRadialGradient(tintX, tintY, 10, tintX, tintY, w * 0.75);
+      tint.addColorStop(0, hsla(hue + 150, 85, 58, 0.075));
+      tint.addColorStop(1, hsla(hue + 150, 85, 58, 0));
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = getBackdropGradient(ctx, h, chapter);
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // Rich atmospheric biome silhouettes (low-contrast, deterministic, zero shadowBlur)
-    switch (chapter.id) {
+    switch (biomeChapter.id) {
       case 1:
-        this.drawBootSectorBiome(ctx, w, h, chapter, time, camX, camY);
+        this.drawBootSectorBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;
       case 2:
-        this.drawMirageBiome(ctx, w, h, chapter, time, camX, camY);
+        this.drawMirageBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;
       case 3:
-        this.drawFoundryBiome(ctx, w, h, chapter, time, camX, camY);
+        this.drawFoundryBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;
       case 4:
-        this.drawPulseBiome(ctx, w, h, chapter, time, camX, camY);
+        this.drawPulseBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;
       default:
-        this.drawKernelBiome(ctx, w, h, chapter, time, camX, camY);
+        this.drawKernelBiome(ctx, w, h, biomeChapter, time, camX, camY);
         break;
     }
 
+    if (colorCycle) {
+      // Crisp horizon energy line that breathes with the cycle
+      const hue = getCycleHue(time);
+      const horizonY = Math.round(h * 0.64 - camY * 0.02);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 0.9);
+      ctx.fillStyle = hsla(hue + 24, 95, 62, 0.13 + pulse * 0.04);
+      ctx.fillRect(0, horizonY, w, 1);
+    }
+
     // Subtle deep parallax grid
-    ctx.strokeStyle = chapter.gridColor;
+    ctx.strokeStyle = biomeChapter.gridColor;
     ctx.lineWidth = 1;
     const gridStep = 32;
     const ox = -((camX * 0.3) % gridStep);
@@ -902,7 +1015,7 @@ export class GameRenderer {
       const mx = ((seed * 19.3 - camX * 0.12 + time * (4 + (i % 3) * 2)) % w + w) % w;
       const my = ((seed * 11.7 - camY * 0.1 - time * (6 + (i % 4) * 3)) % h + h) % h;
       const a = 0.08 + 0.06 * Math.sin(time * 2 + i);
-      ctx.fillStyle = hexToRgba(i % 4 === 0 ? "#ffffff" : chapter.accent, a);
+      ctx.fillStyle = hexToRgba(i % 4 === 0 ? "#ffffff" : biomeChapter.accent, a);
       const sz = i % 5 === 0 ? 2 : 1;
       ctx.fillRect(Math.round(mx), Math.round(my), sz, sz);
     }

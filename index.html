@@ -563,6 +563,29 @@
       color: var(--muted);
     }
 
+    /* Mobile layout settings block */
+    .ui-mobile-section {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(15, 23, 42, 0.5);
+    }
+
+    .ui-mobile-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+    }
+
     /* Toggles & Sliders */
     .ui-quick-toggles {
       width: 100%;
@@ -693,49 +716,96 @@
       font-family: inherit;
     }
 
-    /* Touch Controls */
+    /* Touch Controls (customizable via --touch-scale / --touch-opacity / body.touch-left-handed) */
     #touch-controls {
       display: none;
       position: fixed;
       left: 0;
       right: 0;
-      bottom: max(14px, env(safe-area-inset-bottom));
-      padding: 0 max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
+      bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
+      padding: 0 max(18px, calc(env(safe-area-inset-right) + 12px)) 0 max(18px, calc(env(safe-area-inset-left) + 12px));
       justify-content: space-between;
       align-items: flex-end;
       pointer-events: none;
       z-index: 30;
       font-family: ui-monospace, Menlo, Consolas, monospace;
+      opacity: var(--touch-opacity, 0.9);
+      transition: opacity 140ms ease;
+    }
+
+    body.touch-left-handed #touch-controls {
+      flex-direction: row-reverse;
     }
 
     .tbtn {
       pointer-events: auto;
       touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
       -webkit-tap-highlight-color: transparent;
-      border: 1px solid rgba(0, 240, 255, 0.35);
-      background: rgba(10, 14, 23, 0.82);
+      border: 1.5px solid rgba(0, 240, 255, 0.42);
+      background: linear-gradient(180deg, rgba(20, 30, 48, 0.9), rgba(7, 11, 19, 0.88));
       color: var(--cyan);
-      font-weight: 700;
+      font-family: inherit;
+      font-weight: 800;
       font-size: 13px;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
+      text-shadow: 0 1px 6px rgba(0, 240, 255, 0.35);
       border-radius: 14px;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+        0 4px 14px rgba(0, 0, 0, 0.45);
+      transition:
+        transform 70ms ease,
+        background 90ms ease,
+        border-color 90ms ease,
+        box-shadow 90ms ease,
+        color 90ms ease;
     }
 
-    .tbtn.pressed {
-      background: rgba(0, 240, 255, 0.22);
+    .tbtn.pressed,
+    .tbtn:active {
+      background: linear-gradient(180deg, rgba(0, 240, 255, 0.36), rgba(0, 240, 255, 0.16));
       border-color: var(--cyan);
-      transform: scale(0.96);
+      color: #ffffff;
+      transform: scale(0.93);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.3),
+        0 0 18px rgba(0, 240, 255, 0.6),
+        0 0 36px rgba(0, 240, 255, 0.28);
     }
 
     .dpad {
       display: grid;
-      grid-template-columns: repeat(3, 46px);
-      grid-template-rows: repeat(3, 46px);
-      gap: 4px;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: repeat(3, 48px);
+      gap: 6px;
+      transform: scale(var(--touch-scale, 1));
+      transform-origin: bottom left;
+      transition: transform 140ms ease;
+    }
+
+    .action-pad {
+      display: flex;
+      align-items: flex-end;
+      gap: 16px;
+      transform: scale(var(--touch-scale, 1));
+      transform-origin: bottom right;
+      transition: transform 140ms ease;
+    }
+
+    body.touch-left-handed .dpad {
+      transform-origin: bottom right;
+    }
+
+    body.touch-left-handed .action-pad {
+      transform-origin: bottom left;
     }
 
     .dpad-up { grid-area: 1 / 2; }
@@ -743,22 +813,16 @@
     .dpad-right { grid-area: 2 / 3; }
     .dpad-down { grid-area: 3 / 2; }
 
-    .action-pad {
-      display: flex;
-      align-items: flex-end;
-      gap: 12px;
-    }
-
     .tbtn.jump {
-      width: 78px;
-      height: 78px;
+      width: 82px;
+      height: 82px;
       border-radius: 50%;
       font-size: 14px;
     }
 
     .tbtn.dash {
-      width: 62px;
-      height: 62px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
       font-size: 12px;
     }
@@ -767,13 +831,15 @@
     #touch-restart {
       position: fixed;
       top: max(12px, env(safe-area-inset-top));
-      height: 40px;
-      min-width: 44px;
-      padding: 0 12px;
+      height: 42px;
+      min-width: 48px;
+      padding: 0 14px;
       border-radius: 10px;
       font-size: 11px;
-      border-color: rgba(148, 163, 184, 0.35);
+      border-color: rgba(148, 163, 184, 0.4);
       color: #cbd5e1;
+      text-shadow: none;
+      opacity: var(--touch-opacity, 0.9);
       z-index: 32;
     }
 
@@ -851,21 +917,24 @@
         padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
       }
       .tbtn {
-        background: rgba(7, 9, 14, 0.42);
-        border-color: rgba(0, 240, 255, 0.32);
+        background: linear-gradient(180deg, rgba(12, 18, 30, 0.68), rgba(7, 9, 14, 0.58));
+        border-color: rgba(0, 240, 255, 0.36);
       }
       .dpad {
-        grid-template-columns: repeat(3, 40px);
-        grid-template-rows: repeat(3, 40px);
-        gap: 3px;
+        grid-template-columns: repeat(3, 42px);
+        grid-template-rows: repeat(3, 42px);
+        gap: 4px;
+      }
+      .action-pad {
+        gap: 12px;
       }
       .tbtn.jump {
-        width: 66px;
-        height: 66px;
+        width: 70px;
+        height: 70px;
       }
       .tbtn.dash {
-        width: 54px;
-        height: 54px;
+        width: 56px;
+        height: 56px;
       }
       #touch-pause,
       #touch-restart {

@@ -1,9 +1,28 @@
 import { DEFAULT_CHARACTER_ID, getCharacterById } from "./Characters.ts";
-import { GameSettings, GhostFrame, LevelRecord, SaveData } from "./Types.ts";
+import {
+  GameSettings,
+  GhostFrame,
+  LevelRecord,
+  MobileLayoutSettings,
+  SaveData,
+} from "./Types.ts";
 
 const SAVE_KEY = "restart_again_save_v2";
 const MAX_ROOM_ID = 50;
 const MAX_GHOST_FRAMES = 500;
+
+export const DEFAULT_MOBILE_LAYOUT: MobileLayoutSettings = {
+  scale: 1,
+  opacity: 0.9,
+  leftHanded: false,
+};
+
+export const MOBILE_LAYOUT_LIMITS = {
+  scaleMin: 0.7,
+  scaleMax: 1.4,
+  opacityMin: 0.35,
+  opacityMax: 1,
+} as const;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.45,
@@ -18,6 +37,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   unlockAllLevels: false,
   easyMode: false,
   practiceSlowMo: false,
+  gColorCycle: true,
+  mobileLayout: { ...DEFAULT_MOBILE_LAYOUT },
 };
 
 function createDefaultSave(): SaveData {
@@ -31,7 +52,7 @@ function createDefaultSave(): SaveData {
     rescuedPips: [],
     records: {},
     ghosts: {},
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, mobileLayout: { ...DEFAULT_MOBILE_LAYOUT } },
   };
 }
 
@@ -45,6 +66,33 @@ function toNonNegativeNumber(value: unknown, fallback: number): number {
     return fallback;
   }
   return value;
+}
+
+function clampRange(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function sanitizeMobileLayout(raw: unknown): MobileLayoutSettings {
+  const m = (raw && typeof raw === "object" ? raw : {}) as Partial<
+    Record<keyof MobileLayoutSettings, unknown>
+  >;
+  return {
+    scale: clampRange(
+      m.scale,
+      MOBILE_LAYOUT_LIMITS.scaleMin,
+      MOBILE_LAYOUT_LIMITS.scaleMax,
+      DEFAULT_MOBILE_LAYOUT.scale
+    ),
+    opacity: clampRange(
+      m.opacity,
+      MOBILE_LAYOUT_LIMITS.opacityMin,
+      MOBILE_LAYOUT_LIMITS.opacityMax,
+      DEFAULT_MOBILE_LAYOUT.opacity
+    ),
+    leftHanded:
+      typeof m.leftHanded === "boolean" ? m.leftHanded : DEFAULT_MOBILE_LAYOUT.leftHanded,
+  };
 }
 
 function sanitizeSettings(raw: unknown): GameSettings {
@@ -62,6 +110,8 @@ function sanitizeSettings(raw: unknown): GameSettings {
     unlockAllLevels: typeof s.unlockAllLevels === "boolean" ? s.unlockAllLevels : DEFAULT_SETTINGS.unlockAllLevels,
     easyMode: typeof s.easyMode === "boolean" ? s.easyMode : DEFAULT_SETTINGS.easyMode,
     practiceSlowMo: typeof s.practiceSlowMo === "boolean" ? s.practiceSlowMo : DEFAULT_SETTINGS.practiceSlowMo,
+    gColorCycle: typeof s.gColorCycle === "boolean" ? s.gColorCycle : DEFAULT_SETTINGS.gColorCycle,
+    mobileLayout: sanitizeMobileLayout(s.mobileLayout),
   };
 }
 
@@ -222,7 +272,10 @@ export function resetProgress(save: SaveData): SaveData {
     rescuedPips: [],
     records: {},
     ghosts: {},
-    settings: { ...save.settings },
+    settings: {
+      ...save.settings,
+      mobileLayout: { ...save.settings.mobileLayout },
+    },
   };
   persistSave(next);
   return next;

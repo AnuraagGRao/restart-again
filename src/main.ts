@@ -128,6 +128,18 @@ function initGame(): void {
     const equipped = CHARACTERS.find((c) => c.id === save.selectedCharacterId) ?? CHARACTERS[0];
     physics.trailColor = equipped.trailColor;
     container.classList.toggle("crt-off", !s.crtScanlines);
+    applyMobileLayout(s.mobileLayout);
+  }
+
+  function applyMobileLayout(layout: GameSettings["mobileLayout"]): void {
+    const rootStyle = document.documentElement.style;
+    const safeScale = Number.isFinite(layout?.scale) ? Math.max(0.7, Math.min(1.4, layout.scale)) : 1;
+    const safeOpacity = Number.isFinite(layout?.opacity)
+      ? Math.max(0.35, Math.min(1, layout.opacity))
+      : 0.9;
+    rootStyle.setProperty("--touch-scale", safeScale.toFixed(2));
+    rootStyle.setProperty("--touch-opacity", safeOpacity.toFixed(2));
+    document.body.classList.toggle("touch-left-handed", Boolean(layout?.leftHanded));
   }
 
   let prevUnlockedChars = getUnlockedIds(save);
@@ -515,6 +527,9 @@ function initGame(): void {
       } else if (mode === "paused") {
         overlays.showPause(currentRoom, player.roomDeaths, roomTime, save.settings);
       } else if (mode === "settings") {
+        // Sliders & mobile layout controls live-update themselves; skip re-rendering
+        // the dialog so continuous dragging never loses pointer capture.
+        if (key === "musicVolume" || key === "sfxVolume" || key === "mobileLayout") return;
         overlays.showSettings(save.settings, settingsReturnMode, () => {
           if (settingsReturnMode === "paused") {
             mode = "paused";
@@ -914,7 +929,7 @@ function initGame(): void {
         pipFollowers
       );
     } else if (mode === "menu" || mode === "level_select" || mode === "settings" || mode === "victory") {
-      renderer.renderMenuBackdrop(globalTime, currentChapter.id);
+      renderer.renderMenuBackdrop(globalTime, currentChapter.id, save.settings.gColorCycle);
     } else {
       // paused or chapter_clear: keep last game frame crisp behind modal
       renderer.render(

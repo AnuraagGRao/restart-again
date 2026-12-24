@@ -26,6 +26,18 @@ export class InputManager {
       this.setVirtualKey(e.code, false);
     });
 
+    // Never leave a virtual touch key stuck if the app loses focus mid-press.
+    const releaseAllTouchButtons = (): void => {
+      document
+        .querySelectorAll<HTMLElement>("[data-virtual-key].pressed")
+        .forEach((btn) => btn.classList.remove("pressed"));
+      this.clearAll();
+    };
+    window.addEventListener("blur", releaseAllTouchButtons);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) releaseAllTouchButtons();
+    });
+
     this.bindTouchControls();
     this.bindSwipeToDash();
   }
@@ -97,8 +109,15 @@ export class InputManager {
       const code = btn.dataset.virtualKey;
       if (!code) return;
 
+      // Track which pointers are currently holding this button so releasing one
+      // finger can never cancel another finger still held on the same control.
+      const activePointers = new Set<number>();
+
       const press = (e: PointerEvent) => {
+        if (document.body.classList.contains("overlay-open")) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
+        activePointers.add(e.pointerId);
         try {
           btn.setPointerCapture?.(e.pointerId);
         } catch {
@@ -108,7 +127,16 @@ export class InputManager {
         this.setVirtualKey(code, true);
       };
       const release = (e: PointerEvent) => {
-        e.preventDefault();
+        if (activePointers.size > 0 && !activePointers.has(e.pointerId)) return;
+        activePointers.delete(e.pointerId);
+        if (e.cancelable) e.preventDefault();
+        if (activePointers.size === 0) {
+          btn.classList.remove("pressed");
+          this.setVirtualKey(code, false);
+        }
+      };
+      const releaseAll = () => {
+        activePointers.clear();
         btn.classList.remove("pressed");
         this.setVirtualKey(code, false);
       };
@@ -117,10 +145,21 @@ export class InputManager {
       btn.addEventListener("pointerup", release);
       btn.addEventListener("pointercancel", release);
       btn.addEventListener("lostpointercapture", release);
-      btn.addEventListener("touchend", () => {
-        btn.classList.remove("pressed");
-        this.setVirtualKey(code, false);
-      }, { passive: true });
+      // Legacy touch fallback only when Pointer Events are unavailable.
+      if (typeof window.PointerEvent === "undefined") {
+        btn.addEventListener(
+          "touchstart",
+          (e) => {
+            if (e.cancelable) e.preventDefault();
+            activePointers.add(-1);
+            btn.classList.add("pressed");
+            this.setVirtualKey(code, true);
+          },
+          { passive: false }
+        );
+        btn.addEventListener("touchend", releaseAll, { passive: true });
+        btn.addEventListener("touchcancel", releaseAll, { passive: true });
+      }
       btn.addEventListener("contextmenu", (e) => e.preventDefault());
     });
   }

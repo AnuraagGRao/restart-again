@@ -325,6 +325,15 @@ export interface LevelRecord {
 
 export type GhostFrame = [t: number, x: number, y: number, facing: number, dashing: 0 | 1];
 
+export interface MobileLayoutSettings {
+  /** Touch-control scale multiplier (0.7..1.4) */
+  scale: number;
+  /** Touch-control opacity (0.35..1) */
+  opacity: number;
+  /** Swap D-pad and action cluster sides for left-handed play */
+  leftHanded: boolean;
+}
+
 export interface GameSettings {
   musicVolume: number;   // 0..1
   sfxVolume: number;     // 0..1
@@ -338,6 +347,8 @@ export interface GameSettings {
   unlockAllLevels: boolean;
   easyMode: boolean;     // 0.58x air-focus bullet time while jumping/airborne
   practiceSlowMo: boolean; // 0.72x constant assist toggle
+  gColorCycle: boolean;    // Geometry-Dash-inspired hue-cycling backdrop
+  mobileLayout: MobileLayoutSettings;
 }
 
 export type CharacterCategory = "starter" | "chapter" | "nod" | "style";

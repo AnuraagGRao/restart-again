@@ -15,6 +15,11 @@ import {
   isCharacterUnlocked,
 } from "../engine/Characters.ts";
 import { getCharacterSprite, type PlayerAnimFrame } from "../engine/charactersSprites.ts";
+import {
+  DEFAULT_MOBILE_LAYOUT,
+  MOBILE_LAYOUT_LIMITS,
+  sanitizeMobileLayout,
+} from "../engine/Storage.ts";
 
 export interface OverlayCallbacks {
   onPlayContinue: () => void;
@@ -500,6 +505,15 @@ export class OverlayManager {
               <span class="ui-switch" aria-hidden="true"><span class="ui-switch-thumb"></span></span>
               <span>Slow-Mo (0.72×)</span>
             </button>
+            <button
+              type="button"
+              class="ui-toggle-pill ${localSettings.gColorCycle ? "on" : ""}"
+              data-action="toggle-colorcycle"
+              aria-pressed="${localSettings.gColorCycle}"
+            >
+              <span class="ui-switch" aria-hidden="true"><span class="ui-switch-thumb"></span></span>
+              <span>Color-Cycle BG</span>
+            </button>
           </div>
         </div>
       `;
@@ -548,6 +562,13 @@ export class OverlayManager {
         this.callbacks.onSettingChange("practiceSlowMo", next);
         render();
       });
+      this.root?.querySelector('[data-action="toggle-colorcycle"]')?.addEventListener("click", () => {
+        const next = !localSettings.gColorCycle;
+        localSettings = { ...localSettings, gColorCycle: next };
+        this.callbacks.onMenuClickSound();
+        this.callbacks.onSettingChange("gColorCycle", next);
+        render();
+      });
     };
 
     render();
@@ -574,6 +595,7 @@ export class OverlayManager {
         | "showGhostReplay"
         | "sarcasticQuips"
         | "practiceSlowMo"
+        | "gColorCycle"
       >;
       label: string;
     }> = [
@@ -586,7 +608,10 @@ export class OverlayManager {
       { key: "showGhostReplay", label: "Best-Run Ghost" },
       { key: "sarcasticQuips", label: "Sarcastic Quips" },
       { key: "practiceSlowMo", label: "Constant Slow-Mo (0.72×)" },
+      { key: "gColorCycle", label: "Color-Cycling Background" },
     ];
+
+    let localMobile = sanitizeMobileLayout(local.mobileLayout);
 
     const togglesHtml = toggleDefs
       .map(
@@ -646,6 +671,53 @@ export class OverlayManager {
           </label>
         </div>
 
+        <div class="ui-mobile-section" aria-label="Mobile control layout">
+          <div class="ui-mobile-title">
+            <span>MOBILE TOUCH LAYOUT</span>
+            <button type="button" class="ui-btn ui-btn-ghost ui-btn-compact" data-action="reset-layout">RESET</button>
+          </div>
+          <div class="ui-sliders">
+            <label class="ui-slider-row">
+              <div class="ui-slider-meta">
+                <span>Button Size</span>
+                <span data-mobile-label="scale">${Math.round(localMobile.scale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="${MOBILE_LAYOUT_LIMITS.scaleMin}"
+                max="${MOBILE_LAYOUT_LIMITS.scaleMax}"
+                step="0.05"
+                value="${localMobile.scale}"
+                data-mobile-slider="scale"
+              />
+            </label>
+            <label class="ui-slider-row">
+              <div class="ui-slider-meta">
+                <span>Button Opacity</span>
+                <span data-mobile-label="opacity">${Math.round(localMobile.opacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="${MOBILE_LAYOUT_LIMITS.opacityMin}"
+                max="${MOBILE_LAYOUT_LIMITS.opacityMax}"
+                step="0.05"
+                value="${localMobile.opacity}"
+                data-mobile-slider="opacity"
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            class="ui-setting-toggle ${localMobile.leftHanded ? "on" : ""}"
+            data-mobile-toggle="leftHanded"
+            aria-pressed="${localMobile.leftHanded}"
+          >
+            <span>Left-Handed Layout (Swap Sides)</span>
+            <span class="ui-switch" aria-hidden="true"><span class="ui-switch-thumb"></span></span>
+          </button>
+          <div class="ui-footer-hint">Live preview on touch controls · saved automatically</div>
+        </div>
+
         <div class="ui-toggle-grid">
           ${togglesHtml}
         </div>
@@ -687,6 +759,60 @@ export class OverlayManager {
         this.callbacks.onSettingChange(key, next);
         if (key !== "muted" || !next) this.callbacks.onMenuClickSound();
       });
+    });
+
+    const commitMobileLayout = (next: typeof localMobile): void => {
+      localMobile = next;
+      local = { ...local, mobileLayout: { ...next } as GameSettings["mobileLayout"] };
+      this.callbacks.onSettingChange("mobileLayout", { ...next });
+    };
+
+    this.root?.querySelectorAll<HTMLInputElement>("[data-mobile-slider]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const key = input.dataset.mobileSlider as "scale" | "opacity";
+        const raw = Number(input.value);
+        const val = Number.isFinite(raw) ? raw : DEFAULT_MOBILE_LAYOUT[key];
+        const next = sanitizeMobileLayout({ ...localMobile, [key]: val });
+        commitMobileLayout(next);
+        const label = this.root?.querySelector(`[data-mobile-label="${key}"]`);
+        if (label) {
+          label.textContent =
+            key === "scale"
+              ? `${Math.round(next.scale * 100)}%`
+              : `${Math.round(next.opacity * 100)}%`;
+        }
+      });
+    });
+
+    this.root
+      ?.querySelector<HTMLButtonElement>("[data-mobile-toggle]")
+      ?.addEventListener("click", (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        const key = btn.dataset.mobileToggle as "leftHanded";
+        const next = sanitizeMobileLayout({ ...localMobile, [key]: !localMobile[key] });
+        commitMobileLayout(next);
+        btn.classList.toggle("on", next[key]);
+        btn.setAttribute("aria-pressed", String(next[key]));
+        this.callbacks.onMenuClickSound();
+      });
+
+    this.root?.querySelector('[data-action="reset-layout"]')?.addEventListener("click", () => {
+      const next = sanitizeMobileLayout(DEFAULT_MOBILE_LAYOUT);
+      commitMobileLayout(next);
+      this.callbacks.onMenuClickSound();
+      const scaleInput = this.root?.querySelector<HTMLInputElement>('[data-mobile-slider="scale"]');
+      const opacityInput = this.root?.querySelector<HTMLInputElement>('[data-mobile-slider="opacity"]');
+      if (scaleInput) scaleInput.value = String(next.scale);
+      if (opacityInput) opacityInput.value = String(next.opacity);
+      const scaleLabel = this.root?.querySelector('[data-mobile-label="scale"]');
+      const opacityLabel = this.root?.querySelector('[data-mobile-label="opacity"]');
+      if (scaleLabel) scaleLabel.textContent = `${Math.round(next.scale * 100)}%`;
+      if (opacityLabel) opacityLabel.textContent = `${Math.round(next.opacity * 100)}%`;
+      const leftBtn = this.root?.querySelector<HTMLButtonElement>("[data-mobile-toggle]");
+      if (leftBtn) {
+        leftBtn.classList.toggle("on", next.leftHanded);
+        leftBtn.setAttribute("aria-pressed", String(next.leftHanded));
+      }
     });
 
     const resetBtn = this.root?.querySelector<HTMLButtonElement>('[data-action="reset"]');
