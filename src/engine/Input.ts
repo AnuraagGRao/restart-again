@@ -31,6 +31,10 @@ export class InputManager {
       document
         .querySelectorAll<HTMLElement>("[data-virtual-key].pressed")
         .forEach((btn) => btn.classList.remove("pressed"));
+      const joy = document.getElementById("touch-joystick");
+      const knob = document.getElementById("touch-joystick-knob");
+      joy?.classList.remove("active");
+      if (knob) knob.style.transform = "translate3d(0px, 0px, 0px)";
       this.clearAll();
     };
     window.addEventListener("blur", releaseAllTouchButtons);
@@ -39,7 +43,76 @@ export class InputManager {
     });
 
     this.bindTouchControls();
+    this.bindVirtualJoystick();
     this.bindSwipeToDash();
+  }
+
+  /** Virtual floating thumbstick replacing the 4-button D-pad on mobile. */
+  private bindVirtualJoystick(): void {
+    const pad = document.getElementById("touch-joystick");
+    const knob = document.getElementById("touch-joystick-knob");
+    if (!pad || !knob) return;
+
+    let activePointerId: number | null = null;
+    const setDirs = (left: boolean, right: boolean, up: boolean, down: boolean) => {
+      this.setVirtualKey("ArrowLeft", left);
+      this.setVirtualKey("ArrowRight", right);
+      this.setVirtualKey("ArrowUp", up);
+      this.setVirtualKey("ArrowDown", down);
+    };
+
+    const updateFromPoint = (clientX: number, clientY: number) => {
+      const rect = pad.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxRadius = Math.max(24, rect.width * 0.34);
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        const s = maxRadius / dist;
+        dx *= s;
+        dy *= s;
+      }
+      knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+      const nx = dx / maxRadius;
+      const ny = dy / maxRadius;
+      // Tight X deadzone for snappy horizontal control; wider Y deadzone avoids accidental Up/Down
+      setDirs(nx < -0.22, nx > 0.22, ny < -0.52, ny > 0.52);
+    };
+
+    const endStick = (e: PointerEvent) => {
+      if (activePointerId !== e.pointerId) return;
+      activePointerId = null;
+      pad.classList.remove("active");
+      knob.style.transform = "translate3d(0px, 0px, 0px)";
+      setDirs(false, false, false, false);
+    };
+
+    pad.addEventListener("pointerdown", (e) => {
+      if (document.body.classList.contains("overlay-open")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      try {
+        pad.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore iOS Safari InvalidStateError on multi-touch capture
+      }
+      pad.classList.add("active");
+      updateFromPoint(e.clientX, e.clientY);
+    });
+
+    pad.addEventListener("pointermove", (e) => {
+      if (activePointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateFromPoint(e.clientX, e.clientY);
+    });
+
+    pad.addEventListener("pointerup", endStick);
+    pad.addEventListener("pointercancel", endStick);
+    pad.addEventListener("lostpointercapture", endStick);
+    pad.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
   /** 8-way directional swipe-to-dash on the right side of the game canvas (mobile). */

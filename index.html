@@ -800,7 +800,7 @@
       transition: transform 140ms ease;
     }
 
-    body.touch-left-handed .dpad {
+    body.touch-left-handed .vjoy {
       transform-origin: bottom right;
     }
 
@@ -808,10 +808,74 @@
       transform-origin: bottom left;
     }
 
-    .dpad-up { grid-area: 1 / 2; }
-    .dpad-left { grid-area: 2 / 1; }
-    .dpad-right { grid-area: 2 / 3; }
-    .dpad-down { grid-area: 3 / 2; }
+    .vjoy {
+      position: relative;
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      border: 2px solid rgba(0, 240, 255, 0.42);
+      background:
+        radial-gradient(circle at 50% 45%, rgba(0, 240, 255, 0.14), rgba(10, 15, 28, 0.78) 68%);
+      box-shadow:
+        inset 0 0 22px rgba(0, 0, 0, 0.55),
+        0 6px 18px rgba(0, 0, 0, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      pointer-events: auto;
+      opacity: var(--touch-opacity, 0.9);
+      transform: scale(var(--touch-scale, 1));
+      transform-origin: bottom left;
+      transition: transform 140ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .vjoy.active {
+      border-color: rgba(0, 240, 255, 0.92);
+      box-shadow:
+        inset 0 0 20px rgba(0, 240, 255, 0.25),
+        0 0 20px rgba(0, 240, 255, 0.35),
+        0 6px 18px rgba(0, 0, 0, 0.48);
+    }
+
+    .vjoy-tick {
+      position: absolute;
+      font-size: 9px;
+      color: rgba(148, 163, 184, 0.6);
+      pointer-events: none;
+      line-height: 1;
+    }
+    .vjoy-tick.up { top: 8px; left: 50%; transform: translateX(-50%); }
+    .vjoy-tick.down { bottom: 8px; left: 50%; transform: translateX(-50%); }
+    .vjoy-tick.left { left: 9px; top: 50%; transform: translateY(-50%); }
+    .vjoy-tick.right { right: 9px; top: 50%; transform: translateY(-50%); }
+
+    .vjoy-knob {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 2px solid rgba(0, 240, 255, 0.72);
+      background:
+        radial-gradient(circle at 38% 32%, rgba(226, 248, 255, 0.38), rgba(14, 116, 144, 0.55) 48%, rgba(7, 13, 24, 0.92));
+      box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      pointer-events: none;
+      will-change: transform;
+      transform: translate3d(0px, 0px, 0px);
+      transition: transform 90ms ease-out, box-shadow 120ms ease;
+    }
+
+    .vjoy.active .vjoy-knob {
+      transition: none;
+      border-color: #67e8f9;
+      box-shadow:
+        0 0 16px rgba(0, 240, 255, 0.7),
+        inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    }
 
     .tbtn.jump {
       width: 82px;
@@ -920,10 +984,15 @@
         background: linear-gradient(180deg, rgba(12, 18, 30, 0.68), rgba(7, 9, 14, 0.58));
         border-color: rgba(0, 240, 255, 0.36);
       }
-      .dpad {
-        grid-template-columns: repeat(3, 42px);
-        grid-template-rows: repeat(3, 42px);
-        gap: 4px;
+      .vjoy {
+        width: 114px;
+        height: 114px;
+        background:
+          radial-gradient(circle at 50% 45%, rgba(0, 240, 255, 0.14), rgba(10, 15, 28, 0.62) 68%);
+      }
+      .vjoy-knob {
+        width: 46px;
+        height: 46px;
       }
       .action-pad {
         gap: 12px;
@@ -1325,11 +1394,12 @@
   </div>
 
   <div id="touch-controls" aria-label="Touch controls">
-    <div class="dpad">
-      <button type="button" class="tbtn dpad-up" data-virtual-key="ArrowUp" aria-label="Up">▲</button>
-      <button type="button" class="tbtn dpad-left" data-virtual-key="ArrowLeft" aria-label="Left">◀</button>
-      <button type="button" class="tbtn dpad-right" data-virtual-key="ArrowRight" aria-label="Right">▶</button>
-      <button type="button" class="tbtn dpad-down" data-virtual-key="ArrowDown" aria-label="Down">▼</button>
+    <div id="touch-joystick" class="vjoy" role="application" aria-label="Move joystick">
+      <span class="vjoy-tick up" aria-hidden="true">▲</span>
+      <span class="vjoy-tick left" aria-hidden="true">◀</span>
+      <span class="vjoy-tick right" aria-hidden="true">▶</span>
+      <span class="vjoy-tick down" aria-hidden="true">▼</span>
+      <div id="touch-joystick-knob" class="vjoy-knob" aria-hidden="true"></div>
     </div>
     <div class="action-pad">
       <button type="button" class="tbtn dash" data-virtual-key="KeyC" aria-label="Parry" style="border-color: rgba(255,184,0,0.45); color: #ffb800;">Parry</button>

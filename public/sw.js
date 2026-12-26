@@ -1,4 +1,4 @@
-const CACHE_NAME = "restart-again-v3";
+const CACHE_NAME = "restart-again-v4";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
